@@ -32,7 +32,12 @@ OPTIONAL ENV
     APP_RELEASE_GITHUB_REPO   default "IhsanKabir/iata-code-validator"
     APP_RELEASE_ASSET_NAME    default "TravelOpsConsole.exe"
                               (falls back to the legacy IATACodeValidator.exe)
-    APP_RELEASE_GITHUB_TOKEN  optional PAT to lift GitHub's 60/hr anon limit
+    APP_RELEASE_GITHUB_TOKEN  read-only token (Contents: read). REQUIRED while
+                              the iata repo is private: GitHub answers 404 to
+                              anonymous reads, so /latest gave 502 and no
+                              install could update (field report 1 Dec 2026).
+                              With it, release files are read through the API
+                              asset URL; the token never leaves api.github.com.
     APP_PUBLIC_BASE_URL       optional explicit https base for download_url
 """
 
@@ -45,6 +50,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -97,6 +103,46 @@ def _gh_request(url: str, accept: str) -> urllib.request.Request:
     return urllib.request.Request(url, headers=headers)
 
 
+# GitHub's asset CDN can 403 a datacenter request with a generic User-Agent.
+_BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+)
+
+
+class _DropAuthOnOtherHost(urllib.request.HTTPRedirectHandler):
+    """An API asset read is redirected to GitHub's file storage host, which
+    rejects a request carrying a second credential and must never see our
+    token. Keep Authorization only while the host stays the same."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urlparse(newurl).hostname != urlparse(req.full_url).hostname:
+            new.remove_header("Authorization")
+        return new
+
+
+_OPENER = urllib.request.build_opener(_DropAuthOnOtherHost)
+
+
+def _open(req: urllib.request.Request, timeout: float):
+    return _OPENER.open(req, timeout=timeout)
+
+
+def _asset_request(asset: dict, accept: str, user_agent: str = _UA) -> urllib.request.Request:
+    """Request for one release file. With a token (needed while the repo is
+    private, where the public link 404s) read it through the API asset URL,
+    which serves the bytes only for Accept: application/octet-stream."""
+    if _GH_TOKEN and asset.get("url"):
+        return urllib.request.Request(asset["url"], headers={
+            "Accept": "application/octet-stream",
+            "User-Agent": user_agent,
+            "Authorization": f"Bearer {_GH_TOKEN}",
+        })
+    return urllib.request.Request(
+        asset["browser_download_url"], headers={"Accept": accept, "User-Agent": user_agent})
+
+
 _NEGATIVE_CACHE_TTL = 60.0   # failed lookups (rate limit, 404) back off briefly too
 
 
@@ -133,16 +179,20 @@ def _asset_names(cfg: dict[str, str]) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _resolve_asset(cfg: dict[str, str], data: dict) -> tuple[str, str] | None:
-    """(filename, download_url) of the first asset name this release actually has."""
+def _find_asset(cfg: dict[str, str], data: dict) -> dict | None:
+    """The first asset (preferred name first) this release actually has."""
     assets = data.get("assets") or []
     for name in _asset_names(cfg):
         for a in assets:
-            if a.get("name") == name:
-                url = a.get("browser_download_url")
-                if url:
-                    return name, url
+            if a.get("name") == name and a.get("browser_download_url"):
+                return a
     return None
+
+
+def _resolve_asset(cfg: dict[str, str], data: dict) -> tuple[str, str] | None:
+    """(filename, download_url) of the first asset name this release actually has."""
+    a = _find_asset(cfg, data)
+    return (a["name"], a["browser_download_url"]) if a else None
 
 
 def _asset_url(cfg: dict[str, str], data: dict) -> str | None:
@@ -157,9 +207,7 @@ def _sha256_from_release(cfg: dict[str, str], data: dict) -> str:
     for a in (data.get("assets") or []):
         if a.get("name") == f"{served}.sha256":
             try:
-                with urllib.request.urlopen(
-                    _gh_request(a["browser_download_url"], "text/plain"), timeout=15,
-                ) as resp:
+                with _open(_asset_request(a, "text/plain"), timeout=15) as resp:
                     return resp.read().decode("utf-8").strip().split()[0]
             except Exception:  # noqa: BLE001
                 return ""
@@ -219,43 +267,31 @@ def download(app: str | None = None) -> StreamingResponse:
     """Stream the latest binary through this (reachable) host. PUBLIC by design.
 
     Intentionally unauthenticated: the website Download button is a plain
-    browser navigation that cannot send the X-User-Session header, and the
-    binary is ALREADY public on the GitHub release (public repo) — so this
-    mirror exposes nothing new. It simply makes the download reachable on
-    corporate networks that block GitHub. The desktop updater also hits this
-    route (its session header is just ignored here). ?app=<key> selects the
-    product (default 'iata').
+    browser navigation that cannot send the X-User-Session header. The app's
+    builds are shared with every staff install anyway; this mirror makes the
+    download reachable on corporate networks that block GitHub, and (with
+    APP_RELEASE_GITHUB_TOKEN) while the repo is private. The desktop updater
+    also hits this route (its session header is just ignored here).
+    ?app=<key> selects the product (default 'iata').
 
     A 302 redirect to GitHub would defeat the purpose — the corporate client
     can't reach GitHub — so we proxy the bytes, chunked (constant memory).
     """
     app_key, cfg = _app_config(app)
     try:
-        hit = _resolve_asset(cfg, _fetch_latest_release(app_key, cfg))
-        url = hit[1] if hit else None
-        served_name = hit[0] if hit else cfg["asset"]
+        asset = _find_asset(cfg, _fetch_latest_release(app_key, cfg))
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"release lookup failed: {exc}")
-    if not url:
+    if not asset:
         raise HTTPException(status_code=404, detail="No release asset.")
+    served_name = asset["name"]
 
-    # GitHub's asset CDN (objects.githubusercontent.com) can 403 a datacenter
-    # request that carries a generic User-Agent, so use a browser-like one.
-    # Fetch eagerly and surface any failure as 502 rather than an unhandled
-    # 500. We deliberately do NOT set a manual Content-Length on the streaming
-    # response — Starlette chunks it.
-    asset_req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/octet-stream",
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-            ),
-        },
-    )
+    # Browser-like User-Agent (see _BROWSER_UA). Fetch eagerly and surface any
+    # failure as 502 rather than an unhandled 500. We deliberately do NOT set a
+    # manual Content-Length on the streaming response — Starlette chunks it.
     try:
-        upstream = urllib.request.urlopen(asset_req, timeout=60)
+        upstream = _open(
+            _asset_request(asset, "application/octet-stream", _BROWSER_UA), timeout=60)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"asset fetch failed: {exc}")
 

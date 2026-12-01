@@ -67,6 +67,12 @@ jobs:
           if [ -n "${{ secrets.OAUTH_BRIDGE_SECRET }}" ]; then
             ENV_VARS="${ENV_VARS},OAUTH_BRIDGE_SECRET=${{ secrets.OAUTH_BRIDGE_SECRET }}"
           fi
+          # Read-only token for the desktop update channel: the iata repo is
+          # private, so without it /api/v1/app/latest 502s and no install can
+          # update. --set-env-vars replaces every var, so it must be set here.
+          if [ -n "${{ secrets.APP_RELEASE_GITHUB_TOKEN }}" ]; then
+            ENV_VARS="${ENV_VARS},APP_RELEASE_GITHUB_TOKEN=${{ secrets.APP_RELEASE_GITHUB_TOKEN }}"
+          fi
           gcloud run deploy "${CLOUD_RUN_SERVICE}" \
             --project "${GCP_PROJECT_ID}" \
             --region "${GCP_REGION}" \
