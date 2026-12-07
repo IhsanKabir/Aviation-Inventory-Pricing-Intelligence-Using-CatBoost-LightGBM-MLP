@@ -168,7 +168,8 @@ def test_workbook_gets_the_tax_sheets(tmp_path):
     wb = load_workbook(out)
     # one site: no OTA Check (it could only say "nothing to compare")
     assert wb.sheetnames == ["Fares", "Fare Comparison", "Fares by Class",
-                             "Missing - Re-run", "Tax Comparison"]
+                             "Fares by Class - USD & Local", "Missing - Re-run",
+                             "Tax Comparison", "USD & Local data"]
     values = [v for row in wb["Tax Comparison"].iter_rows(values_only=True) for v in row]
     assert T.NOT_CAPTURED in values            # QR: blank-not-zero, said in words
     fares = [v for row in wb["Fares"].iter_rows(values_only=True) for v in row]
@@ -334,8 +335,9 @@ def test_only_sheets_with_something_to_say_are_created(tmp_path):
             _row(number="342", o="DXB", d="DAC"),
             _row(number="342", o="DXB", d="DAC", source="ShareTrip", taxes=(), total=10703.0)]
     names = _workbook(tmp_path, rows).sheetnames
-    assert names == ["Fares", "Fare Comparison", "Fares by Class", "Tax Comparison",
-                     "OTA Check"]
+    assert names == ["Fares", "Fare Comparison", "Fares by Class",
+                     "Fares by Class - USD & Local", "Tax Comparison", "OTA Check",
+                     "USD & Local data"]
 
 
 def test_tax_legend_lists_only_what_the_sheet_uses(tmp_path):

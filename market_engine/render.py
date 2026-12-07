@@ -290,9 +290,12 @@ def write_timetable(ws, rows, title: str, confirmed: Optional[list] = None) -> N
 def write_workbook(path: Path, *, patterns=None, sched=None, table=None,
                    best_by_route: Optional[dict] = None, timetable=None,
                    title: str = "", confirmed: Optional[list] = None,
-                   rows: Optional[list] = None, rt_table=None) -> Path:
+                   rows: Optional[list] = None, rt_table=None,
+                   class_airlines=()) -> Path:
     """`rows`: the fare rows behind `table`; with them the tax sheets are added.
-    `rt_table`: the run's round-trip fares (fares.build_fares(trip="RT"))."""
+    `rt_table`: the run's round-trip fares (fares.build_fares(trip="RT")).
+    `class_airlines`: the only airlines on the Fares by Class - USD & Local sheet
+    (blank = all)."""
     wb = Workbook()
     wb.remove(wb.active)
     stamp = title or datetime.now().strftime("%d %b %Y %H:%M")
@@ -303,7 +306,8 @@ def write_workbook(path: Path, *, patterns=None, sched=None, table=None,
         write_timetable(wb.create_sheet("Timetable"), timetable,
                         f"Schedule timetable — {stamp}", confirmed=confirmed)
     if table is not None:
-        _fare_sheets(wb, table, best_by_route or {}, rows, stamp, rt_table)
+        _fare_sheets(wb, table, best_by_route or {}, rows, stamp, rt_table,
+                     class_airlines)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(str(path))
@@ -311,7 +315,7 @@ def write_workbook(path: Path, *, patterns=None, sched=None, table=None,
 
 
 def _fare_sheets(wb, table, best_by_route: dict, rows: Optional[list], stamp: str,
-                 rt_table=None) -> None:
+                 rt_table=None, class_airlines=()) -> None:
     """Fares, Fare Comparison, Missing / Re-run, then the tax sheets (with rows).
     Round trips (`rt_table`) go under the one-way figures and into the RT columns
     of Fares by Class; the tax sheets stay one-way (a round trip's codes are both
@@ -343,9 +347,20 @@ def _fare_sheets(wb, table, best_by_route: dict, rows: Optional[list], stamp: st
         write_fares_by_class(wb.create_sheet("Fares by Class"), classes,
                              f"Fares by class — {stamp}",
                              stay=getattr(rt_table, "stay", None))
+        from market_engine.class_currency import tables_from_class_tables
+        from market_engine.render_class_currency import (CURRENCY_SHEET,
+                                                         write_class_currency_sheet)
+        write_class_currency_sheet(wb.create_sheet(CURRENCY_SHEET),
+                                   tables_from_class_tables(classes),
+                                   f"Fares by class in USD and local currency — {stamp}",
+                                   selected_airlines=class_airlines)
     groups = taxes.group(rows, limits)
     missing = gaps.find(table, rows, groups) + gaps.round_trip(table, rt_table)
     if missing:                       # a sheet that says "nothing missing" is no use
         write_missing(wb.create_sheet("Missing - Re-run"), missing,
                       f"Missing / re-run — {stamp}")
     add_tax_sheets(wb, rows, stamp, groups=groups)
+    from market_engine.render_class_currency import DATA_SHEET
+    if DATA_SHEET in wb.sheetnames:    # the USD & Local sheet's hidden tables: last tab
+        wb.move_sheet(DATA_SHEET, offset=len(wb.sheetnames) - 1
+                      - wb.sheetnames.index(DATA_SHEET))
