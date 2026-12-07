@@ -391,3 +391,18 @@ def test_one_way_source_trust_is_judged_on_one_way_rows():
     res = CollectResult(rows=[_row(), _rt(source="GoZayaan")])
     assert [c.sources for c in build_fares(res).cells] == [("FirstTrip",)]
     assert [c.sources for c in build_fares(res, trip="RT").cells] == [("GoZayaan",)]
+
+
+def test_an_airline_only_on_a_non_itemising_site_still_gets_its_class_table():
+    # FirstTrip itemises BS; AK was only on ShareTrip (totals, no codes). AK must
+    # not vanish from Fares by Class just because another airline had codes.
+    rows = [_row(), _row("AK", "61", gross=12000.0, source="ShareTrip", taxes=(), rbd="")]
+    trips = [_rt(), _rt("AK", gross=23000.0, source="ShareTrip", taxes=(), rbd="")]
+    tables = {t.airline: t for t in T.by_class(rows, {}, rt_rows=trips)}
+    assert set(tables) == {"BS", "AK"}
+    ak = tables["AK"].lines[0]
+    assert ak.gross == 12000 and ak.rt_gross == 23000 and ak.tax == 1625
+    assert tables["AK"].codes == () and tables["AK"].total_high == 1625
+    # where an itemising site does cover the airline, the totals-only site stays out
+    both = T.by_class([_row(), _row(gross=4000.0, source="ShareTrip", taxes=())], {})
+    assert both[0].sources == ("FirstTrip",)

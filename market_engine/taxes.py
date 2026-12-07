@@ -494,10 +494,15 @@ def round_trip_limits(limits: Optional[dict]) -> dict:
 
 
 def _class_rows(rows: list) -> list:
-    """The rows a class table is built from: the itemising site(s) when there is
-    one - a class's taxes are the point - else every site (totals only)."""
+    """The rows a class table is built from: per airline + route, the itemising
+    site(s) when one covered it - a class's taxes are the point - else every site
+    (totals only). Decided per airline + route, as group() does: decided for the
+    whole run, an airline only one non-itemising site sold (AK on ShareTrip, when
+    FirstTrip itemised the others) lost its table altogether."""
     itemising = {r.source for r in rows if r.taxes}
-    return [r for r in rows if r.source in itemising] if itemising else rows
+    covered = {(r.origin, r.destination, r.airline) for r in rows if r.source in itemising}
+    return [r for r in rows if r.source in itemising
+            or (r.origin, r.destination, r.airline) not in covered]
 
 
 def by_class(rows: Iterable[FlightRow], limits: Optional[dict] = None,
