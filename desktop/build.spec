@@ -35,6 +35,9 @@ datas = [
     (os.path.join(ROOT, "config", "seat_capacity.json"), "config"),
     (os.path.join(ROOT, "config", "market_settings.json"), "config"),
     (os.path.join(ROOT, "config", "tax_codes.json"), "config"),
+    # Fares by Class - USD & Local: the currency each origin's fares are shown in.
+    (os.path.join(ROOT, "config", "airport_countries.json"), "config"),
+    (os.path.join(ROOT, "config", "country_currencies.json"), "config"),
 ]
 binaries = []
 hiddenimports = ["keyring.backends.Windows"]
@@ -46,6 +49,7 @@ hiddenimports += [
     "market_engine", "market_engine.rows", "market_engine.sources",
     "market_engine.cache", "market_engine.collect", "market_engine.schedule",
     "market_engine.fares", "market_engine.render", "market_engine.har", "market_engine.timetable",
+    "market_engine.class_currency", "market_engine.render_class_currency",
     "engines", "engines.schedule_view",
     "core", "core.field_quality", "core.flight_number",
     "modules.firsttrip", "modules.biman", "modules.amyweb",

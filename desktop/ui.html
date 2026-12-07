@@ -338,6 +338,7 @@
     <div class="prog" id="prog-fare" style="display:none"><div class="prog-track"><div class="prog-fill"></div></div>
       <div class="prog-label"><span class="prog-text"></span><span class="prog-time"></span></div></div>
     <div id="far_notes" style="margin-top:8px"></div>
+    <div class="row" id="far_pick" style="display:none;margin-top:8px"></div>
     <div class="table-wrap" id="far_result" style="margin-top:10px"></div>
   </section>
 
@@ -1401,8 +1402,12 @@ async function runMarket(kind) {
   setStatus("");
   if (await handleAuthRequired(r)) return;
   if (!r.ok) { addBanner("err", r.error); return; }
+  lastMarketKind = kind;
   if (kind === "schedule") renderSchedule(r); else renderFares(r);
 }
+
+// What Export writes: the last successful run, schedule or fare.
+let lastMarketKind = null;
 
 async function cancelMarket() {
   await api().cancel_market();
@@ -1410,9 +1415,46 @@ async function cancelMarket() {
 }
 
 async function exportMarket() {
-  const r = await api().export_market();
+  const pick = lastMarketKind === "fare" ? pickedClassAirlines() : undefined;
+  if (pick === null) {
+    addBanner("err", "Tick at least one airline for the USD & Local sheet (Fare tab).");
+    return;
+  }
+  // a schedule export leaves the saved pick alone (null = not sent)
+  const r = await api().export_market(pick === undefined ? null : pick);
   if (!r.ok) { addBanner("err", r.error); return; }
   addBanner("ok", "Saved " + r.path);
+}
+
+// Airline picker for the "Fares by Class - USD & Local" sheet: every airline in
+// the fare result, ticked as at the last export (all when nothing was picked or
+// none of those airlines is in this run).
+function renderClassPicker(r) {
+  const box = document.getElementById("far_pick");
+  const airlines = [...new Set([...(r.cells || []), ...(r.rt_cells || [])]
+    .map(c => c.airline))].sort();
+  if (!airlines.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+  const saved = (r.class_airlines || []).filter(a => airlines.includes(a));
+  const ticked = new Set(saved.length ? saved : airlines);
+  box.innerHTML = `<span class="muted" title="Only these airlines get tables on the Fares by Class - USD &amp; Local sheet of the export; the other sheets keep every airline">Airlines in USD &amp; Local sheet</span>`
+    + airlines.map(a => `<label class="inline-check"><input type="checkbox" class="far-pick" value="${esc(a)}"${ticked.has(a) ? " checked" : ""}> ${esc(a)}</label>`).join("")
+    + `<button class="secondary" onclick="setClassPicks(true)">All</button>`
+    + `<button class="secondary" onclick="setClassPicks(false)">None</button>`;
+  box.style.display = "";
+}
+
+function setClassPicks(on) {
+  document.querySelectorAll("#far_pick .far-pick").forEach(cb => { cb.checked = on; });
+}
+
+// -> [] for every airline, the ticked codes, or null when none is ticked;
+// [] too when there is no fare result to pick from (a schedule export).
+function pickedClassAirlines() {
+  const boxes = [...document.querySelectorAll("#far_pick .far-pick")];
+  if (!boxes.length || document.getElementById("far_pick").style.display === "none") return [];
+  const ticked = boxes.filter(cb => cb.checked).map(cb => cb.value);
+  if (!ticked.length) return null;
+  return ticked.length === boxes.length ? [] : ticked;
 }
 
 function marketNotes(r, extra) {
@@ -1462,6 +1504,7 @@ function renderFares(r) {
   if (r.rt_mixed)
     extra.push(`${r.rt_mixed} round trip(s) out on one airline and back on another were left out — not one airline's fare`);
   document.getElementById("far_notes").innerHTML = marketNotes(r, extra);
+  renderClassPicker(r);
   const rt = r.stay !== undefined && r.stay !== null && (r.rt_cells || []).length > 0;
   const trips = [];
   if ((r.cells || []).length || !rt) trips.push("OW");

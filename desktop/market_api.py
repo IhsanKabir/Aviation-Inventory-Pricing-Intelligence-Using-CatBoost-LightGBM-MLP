@@ -32,6 +32,13 @@ def _bundled(rel: str) -> Optional[Path]:
     return None
 
 
+def _airline_codes(values) -> list:
+    """Airline codes from the page: 2-character, upper case, no repeats; anything
+    else is dropped (the page only sends codes it was given)."""
+    codes = (str(v).strip().upper() for v in (values or []))
+    return list(dict.fromkeys(c for c in codes if len(c) == 2 and c.isalnum()))
+
+
 def _cells(table, best: dict) -> list:
     """A fare table's cells as the page renders them."""
     return [{"route": c.route, "airline": c.airline, "flights": c.flights,
@@ -394,7 +401,10 @@ class MarketApiMixin:
                 payload.update({
                     "cells": _cells(table, best),
                     "gross_only": list(table.gross_only),
-                    "refused": dict(table.refused or {})})
+                    "refused": dict(table.refused or {}),
+                    # last export's pick for the USD & Local sheet ([] = all)
+                    "class_airlines": _airline_codes(
+                        self._config.get("class_airlines") or [])})
                 if rt_table is not None:
                     payload.update({
                         "stay": plan.stay, "rt_cells": _cells(rt_table, rt_best),
@@ -419,11 +429,17 @@ class MarketApiMixin:
         finally:
             self._busy, self._status = False, ""
 
-    def export_market(self) -> dict:
-        """Write the last schedule/fare result to a workbook."""
+    def export_market(self, class_airlines: Optional[list] = None) -> dict:
+        """Write the last schedule/fare result to a workbook.
+        `class_airlines`: the airlines picked on the Fare tab for the "Fares by
+        Class - USD & Local" sheet ([] or None = all); remembered for next time."""
         last = getattr(self, "_market_last", None)
         if not last:
             return {"ok": False, "error": "Run the Schedule or Fare tab first."}
+        picked = _airline_codes(class_airlines or [])
+        if class_airlines is not None and picked != self._config.get("class_airlines"):
+            self._config["class_airlines"] = picked
+            self._save_config()
         from market_engine.render import write_workbook
 
         default_name = "Market_{}_{}.xlsx".format(last["kind"],
@@ -450,7 +466,8 @@ class MarketApiMixin:
                                      confirmed=last.get("confirmed"),
                                      rows=(list(last["table"].rows)
                                            if last.get("table") is not None else None),
-                                     rt_table=last.get("rt_table"))
+                                     rt_table=last.get("rt_table"),
+                                     class_airlines=picked)
         except OSError as exc:
             return {"ok": False, "error": "Could not write the file: {}".format(exc)}
         self._log_usage("market_export", target=last["kind"])
