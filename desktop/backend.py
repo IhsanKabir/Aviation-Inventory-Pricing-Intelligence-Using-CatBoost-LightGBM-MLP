@@ -861,6 +861,12 @@ class DesktopApi(MarketApiMixin, RoutesApiMixin):
                 warnings.append("FirstTrip B2C is missing from this report — no flights "
                                 "were found in your FirstTrip HAR. "
                                 + " · ".join(report["ft_b2c_har_notes"][:3]) + ".")
+            for label, notes in (("Couldn't read: ", report.get("har_unreadable")),
+                                 ("Incomplete HAR: ", report.get("har_salvaged"))):
+                if notes:
+                    warnings.append(label + " · ".join(notes[:4])
+                                    + (f" … and {len(notes) - 4} more" if len(notes) > 4 else "")
+                                    + ".")
             with_data = [lab for lab, st in (report.get("channel_status") or {}).items()
                          if st == "ok"]
             summary = (f"{len(report.get('by_route') or [])} route(s), "

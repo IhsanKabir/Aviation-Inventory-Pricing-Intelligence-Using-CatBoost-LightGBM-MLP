@@ -77,4 +77,4 @@ def test_unreadable_b2c_har_is_reported_as_parse_failed(tmp_path):
     bad.write_text('{"log": {"entries": [', encoding="utf-8")   # truncated export
     report = grid.build_report(None, [], firsttrip_b2c_hars=[str(bad)], use_true_base=False)
     assert report["channel_status"]["Firsttrip-B2C"] == "parse_failed"
-    assert report["ft_b2c_har_notes"][0].startswith("firsttrip_b2c.har: could not be read")
+    assert report["ft_b2c_har_notes"][0].startswith("firsttrip_b2c.har: the file is cut off")

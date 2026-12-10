@@ -20,6 +20,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from modules.har_io import load_har
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CACHE_PATH = REPO_ROOT / "output" / "manual_sessions" / "sharetrip_cache.json"
 
@@ -174,11 +176,11 @@ def _load_har(path: str | Path) -> Dict[str, Any]:
     booking export is mined by three parsers (search discounts, gateways, details);
     callers should load here once and pass the result to parse_*(har=...) rather
     than re-reading the multi-MB file three times."""
-    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    return load_har(path)
 
 
 def parse_har(path: str | Path) -> List[Dict[str, Any]]:
-    har = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    har = load_har(path)
     entries = har.get("log", {}).get("entries", [])
     rows: List[Dict[str, Any]] = []
     seen: set = set()

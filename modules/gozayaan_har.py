@@ -21,6 +21,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from modules.har_io import load_har
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CACHE_PATH = REPO_ROOT / "output" / "manual_sessions" / "gozayaan_cache.json"
 
@@ -171,7 +173,7 @@ def _return_fields(leg_hashes: list, legs_by_hash: Dict[str, Dict],
 
 
 def parse_har(path: str | Path) -> List[Dict[str, Any]]:
-    har = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    har = load_har(path)
     entries = har.get("log", {}).get("entries", [])
     cabin_map = _search_cabin_map(entries)
     rows: List[Dict[str, Any]] = []
@@ -205,7 +207,7 @@ def _load_har(path: str | Path) -> Dict[str, Any]:
     callers that need several endpoints out of one file should load here once and
     pass the result to parse_*(har=...) rather than re-reading the whole file."""
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        return load_har(path)
     except (OSError, ValueError):
         return {}
 

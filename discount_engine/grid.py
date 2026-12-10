@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from modules import firsttrip, firsttrip_offers, gozayaan_har, amyweb, sharetrip_har, akijair_har, bdfare_har
+from modules import har_io
 
 from .highlight import (
     BEST_SHORT,
@@ -165,6 +166,12 @@ def _ft_summary(rows: list[dict[str, Any]], catalog: Optional[dict[str, Any]]) -
     (BS DAC-CXB: FTDOM26 16% is the price shown to everyone, 2026-10-06)."""
     return firsttrip_offers.summarize(rows, catalog or {}, classify_code=_ft_classify,
                                       label_of=firsttrip._ft_coupon_label)
+
+
+def _unreadable_note(har_path: str, exc: Exception) -> str:
+    """'<file>: <why>' for a HAR that couldn't be read, in words a user can act on."""
+    why = str(exc) if isinstance(exc, har_io.HarDamagedError) else f"could not be read ({exc})"
+    return f"{Path(har_path).name}: {why}"
 
 
 def _describe_empty_b2c_har(har_path: str) -> str:
@@ -330,7 +337,8 @@ def _sharetrip_cell_text(c: dict[str, Any]) -> str:
     return text
 
 
-def collect_sharetrip_b2c(har_paths: str | list[str]) -> dict[tuple[str, str], str]:
+def collect_sharetrip_b2c(har_paths: str | list[str],
+                          unreadable: Optional[list[str]] = None) -> dict[tuple[str, str], str]:
     """Build ShareTrip cells from one or more HARs, judging ALL coupons.
 
     Booking-details captures are the reliable source (browser HAR exports evict
@@ -345,6 +353,8 @@ def collect_sharetrip_b2c(har_paths: str | list[str]) -> dict[tuple[str, str], s
     Stellar on CA/FZ, nothing on the low-cost carriers), so an airline seen only in
     a search gets its OWN terms from a booking on another route, judged at its own
     fare, or its automatic rate alone when no booking page of it was captured.
+
+    `unreadable`, when given, collects '<file>: <why>' for each HAR that can't be read.
     """
     paths = [har_paths] if isinstance(har_paths, str) else list(har_paths)
 
@@ -358,6 +368,8 @@ def collect_sharetrip_b2c(har_paths: str | list[str]) -> dict[tuple[str, str], s
             loaded.append((har_path, sharetrip_har._load_har(har_path)))
         except Exception as exc:  # noqa: BLE001 — surfaced in the run log
             print(f"  ! ShareTrip HAR {Path(har_path).name} skipped: {exc}")
+            if unreadable is not None:
+                unreadable.append(_unreadable_note(har_path, exc))
 
     # Route-tagged rows for the per-route view, from the SAME loaded HARs (no extra
     # read); only while a report is being built.
@@ -651,10 +663,18 @@ def build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str]
     any file; the memo is always cleared, even when a run fails."""
     global _PARSE_MEMO
     _PARSE_MEMO = {}
+    har_io.reset_salvaged()
     try:
-        return _build_report(date, routes, *args, **kwargs)
+        report = _build_report(date, routes, *args, **kwargs)
     finally:
         _PARSE_MEMO = None
+    # HARs the browser didn't finish saving: their complete requests were used,
+    # so the run worked, but the user must know the file was incomplete.
+    report["har_salvaged"] = [har_io.salvage_note(path, kept, cut_off) for path, (kept, cut_off)
+                              in har_io.salvaged_files().items()]
+    for note in report["har_salvaged"]:
+        print(f"  ! {note}")
+    return report
 
 
 def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str]]],
@@ -685,6 +705,8 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
     # BOTH the true-base oracle and the channel collectors (no double parse/fetch —
     # a full HAR parse and a live fetch each used to run twice per report).
     # A truncated/corrupt FT B2B HAR is skipped with a warning, never fatal.
+    # Every HAR that couldn't be read at all, with the reason (shown as a warning).
+    unreadable: list[str] = []
     ft_b2b_rows_per_har = []
     for h in (firsttrip_b2b_hars or []):
         _tick(f"Reading {Path(h).name}")
@@ -692,6 +714,7 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
             ft_b2b_rows_per_har.append(firsttrip.parse_b2b_commissions(h))
         except Exception as exc:  # noqa: BLE001 — surfaced in the run log
             print(f"  ! FT B2B HAR {Path(h).name} skipped: {exc}")
+            unreadable.append(_unreadable_note(h, exc))
     b2c_rows_by_route = (_fetch_firsttrip_b2c(routes, date, progress=_tick)
                          if routes else {})
 
@@ -723,7 +746,7 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
                 har_rows = firsttrip.parse_b2c_har(h)
             except Exception as exc:  # noqa: BLE001
                 print(f"  ! FT B2C HAR {Path(h).name}: {exc}")
-                b2c_har_notes.append(f"{Path(h).name}: could not be read ({exc})")
+                b2c_har_notes.append(_unreadable_note(h, exc))
                 b2c_har_failed += 1
                 continue
             if not har_rows:
@@ -783,6 +806,7 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
             except Exception as exc:  # noqa: BLE001
                 failed.append(Path(h).name)
                 print(f"  ! {label}: could not parse {Path(h).name}: {exc}")
+                unreadable.append(_unreadable_note(h, exc))
         channel_cells[label] = _merge_cells(parsed)
         sources[label] = f"{prefix}: {', '.join(Path(h).name for h in hars)}"
         if channel_cells[label]:
@@ -810,7 +834,7 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
         # Whole-list (not per-file) so a booking capture's uniform card special can
         # enrich a separate search capture's airlines — search + one booking covers all.
         _tick(f"Reading ShareTrip ({len(sharetrip_hars)} file(s))", 0)
-        channel_cells["ShareTrip-B2C"] = collect_sharetrip_b2c(sharetrip_hars)
+        channel_cells["ShareTrip-B2C"] = collect_sharetrip_b2c(sharetrip_hars, unreadable)
         _tick(f"Read ShareTrip ({len(sharetrip_hars)} file(s))", len(sharetrip_hars))
         sources["ShareTrip-B2C"] = "HAR: " + ", ".join(Path(h).name for h in sharetrip_hars)
         channel_status["ShareTrip-B2C"] = ("ok" if channel_cells["ShareTrip-B2C"]
@@ -924,6 +948,8 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
         "ft_offer_failed": [f"{a} ({m}): {why}" for m, a, why in ft_catalog.get("failed") or []],
         # each FT B2C HAR that gave no flights, with the reason (shown as a warning)
         "ft_b2c_har_notes": b2c_har_notes,
+        # other HARs that couldn't be read at all, with the reason (shown as a warning)
+        "har_unreadable": unreadable,
         # telco partners listed but some operators' rates not captured (needs a verified number)
         "ft_telco_uncaptured": any(
             name not in {p["operator"] for p in ft_catalog.get("perk_offers") or [] if p["market"] == m}

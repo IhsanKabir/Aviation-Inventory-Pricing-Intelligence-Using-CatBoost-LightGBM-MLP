@@ -93,7 +93,7 @@ export default function HarGuidePage() {
           ]}
         />
         <p style={{ lineHeight: 1.8 }}>
-          That&apos;s the whole skill. Two details decide success or failure:
+          That&apos;s the whole skill. Three details decide success or failure:
         </p>
         <ul style={{ lineHeight: 1.9, paddingLeft: 20 }}>
           <li>
@@ -103,6 +103,11 @@ export default function HarGuidePage() {
           <li>
             <strong>Export per site, immediately</strong> — one long multi-site
             recording silently drops older data. Export → clear → next site.
+          </li>
+          <li>
+            <strong>Let the save finish</strong> — a big HAR takes a few seconds to
+            write. Moving, copying or running the report before it&apos;s done leaves a
+            cut-off file; the app reads what it can and says the file was incomplete.
           </li>
         </ul>
         <div className="dg-exception">

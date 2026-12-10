@@ -21,6 +21,8 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
+from modules.har_io import load_har
+
 LOG = logging.getLogger(__name__)
 
 API_SEARCH = "https://b2c-api.firsttrip.com/flight/api/v1/Search"
@@ -541,7 +543,7 @@ _B2C_SEARCH_PATH = "/flight/api/v1/Search"
 
 
 def _load_har_entries(har_path: str) -> List[Dict[str, Any]]:
-    har = json.loads(Path(har_path).read_text(encoding="utf-8-sig"))
+    har = load_har(har_path)
     return list((har.get("log") or {}).get("entries", []))
 
 
@@ -772,7 +774,7 @@ def _payment_methods(data: Any, acc: List[Dict[str, Any]]) -> None:
 def parse_b2c_gateways(har_path: str) -> List[Dict[str, Any]]:
     """All payment gateways ({name, charge}) from a FirstTrip booking HAR."""
     try:
-        har = json.loads(Path(har_path).read_text(encoding="utf-8-sig"))
+        har = load_har(har_path)
     except (OSError, ValueError):
         return []
     gws: List[Dict[str, Any]] = []
@@ -860,7 +862,7 @@ def parse_b2b_commissions(har_path: str | Path) -> List[Dict[str, Any]]:
     commission % = |discountPrice| / basePrice. HAR-based (cookie/JWT session).
     """
     import json as _json
-    har = _json.loads(Path(har_path).read_text(encoding="utf-8-sig"))
+    har = load_har(har_path)
     entries = har.get("log", {}).get("entries", [])
     rows: List[Dict[str, Any]] = []
     seen: set = set()
