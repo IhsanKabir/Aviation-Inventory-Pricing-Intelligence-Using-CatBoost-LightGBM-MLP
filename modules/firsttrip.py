@@ -530,26 +530,85 @@ def parse_b2c_har(har_path: str) -> List[Dict[str, Any]]:
     export it — the HAR body carries the identical SSE stream, so this yields the
     same rows and feeds the same summarize/true-base pipeline.
     """
-    import json as _json
-    har = _json.loads(Path(har_path).read_text(encoding="utf-8-sig"))
     offers: List[Dict[str, Any]] = []
-    for entry in (har.get("log") or {}).get("entries", []):
-        url = (entry.get("request") or {}).get("url", "")
-        if "b2c-api.firsttrip.com" not in url or "/flight/api/v1/Search" not in url:
-            continue
-        text = ((entry.get("response") or {}).get("content") or {}).get("text") or ""
-        for chunk in text.split("\ndata: "):
-            chunk = chunk.replace("data: ", "", 1).strip()
-            if not chunk:
-                continue
-            try:
-                data = json_safe_loads(chunk)
-                offers += ((data.get("data") or {})
-                           .get("airSearchResponseWithFilters", {})
-                           .get("airSearchResponses", []))
-            except Exception:  # noqa: BLE001 — skip malformed SSE chunks
-                pass
+    for text in _b2c_search_bodies(_load_har_entries(har_path)):
+        offers += _b2c_offers_from_stream(text)
     return _b2c_rows_from_offers(offers)
+
+
+_B2C_HOST = "b2c-api.firsttrip.com"
+_B2C_SEARCH_PATH = "/flight/api/v1/Search"
+
+
+def _load_har_entries(har_path: str) -> List[Dict[str, Any]]:
+    har = json.loads(Path(har_path).read_text(encoding="utf-8-sig"))
+    return list((har.get("log") or {}).get("entries", []))
+
+
+def _is_b2c_search(entry: Dict[str, Any]) -> bool:
+    url = (entry.get("request") or {}).get("url", "")
+    return _B2C_HOST in url and _B2C_SEARCH_PATH in url
+
+
+def _entry_text(entry: Dict[str, Any]) -> str:
+    """A HAR response body as text. Browsers save some bodies base64-encoded."""
+    content = (entry.get("response") or {}).get("content") or {}
+    text = content.get("text") or ""
+    if text and content.get("encoding") == "base64":
+        import base64
+        try:
+            return base64.b64decode(text).decode("utf-8", errors="replace")
+        except ValueError:
+            return ""
+    return text
+
+
+def _b2c_search_bodies(entries: List[Dict[str, Any]]) -> List[str]:
+    return [_entry_text(e) for e in entries if _is_b2c_search(e)]
+
+
+def _b2c_offers_from_stream(text: str) -> List[Dict[str, Any]]:
+    """Offers from one Search response: an SSE stream of `data: {json}` chunks."""
+    offers: List[Dict[str, Any]] = []
+    for chunk in text.split("\ndata: "):
+        chunk = chunk.replace("data: ", "", 1).strip()
+        if not chunk:
+            continue
+        try:
+            data = json_safe_loads(chunk)
+            offers += ((data.get("data") or {})
+                       .get("airSearchResponseWithFilters", {})
+                       .get("airSearchResponses", []))
+        except Exception:  # noqa: BLE001 — skip malformed SSE chunks
+            pass
+    return offers
+
+
+def describe_b2c_har(har_path: str) -> str:
+    """Why a FirstTrip B2C HAR gave no flights, in words a user can act on.
+    Called only when parse_b2c_har returned nothing, so the re-read is rare."""
+    entries = _load_har_entries(har_path)
+    bodies = _b2c_search_bodies(entries)
+    if not bodies:
+        seen = sorted({_url_path(e) for e in entries
+                       if _B2C_HOST in (e.get("request") or {}).get("url", "")
+                       and "search" in _url_path(e).lower()})
+        hint = (f" (FirstTrip search-like calls seen: {', '.join(seen[:5])} — "
+                "FirstTrip may have changed its search address; tell the admin)") if seen else ""
+        return ("no FirstTrip flight search in it. Search a route on firsttrip.com, wait "
+                "for the results to finish loading, then save the HAR" + hint)
+    if not any(b.strip() for b in bodies):
+        return (f"it has {len(bodies)} flight search(es), but the browser saved them "
+                "without their results. Keep DevTools open before searching, wait for "
+                "the results to load, and save the HAR right away (one site per HAR)")
+    return (f"it has {len(bodies)} flight search(es) with results, but no flights could "
+            "be read from them. FirstTrip may have changed its format; send the file "
+            "to the admin")
+
+
+def _url_path(entry: Dict[str, Any]) -> str:
+    url = (entry.get("request") or {}).get("url", "")
+    return url.split("?", 1)[0].split(_B2C_HOST, 1)[-1]
 
 
 # FirstTrip coupon-code cores that denote a CARD / loyalty special (not a universal promo).

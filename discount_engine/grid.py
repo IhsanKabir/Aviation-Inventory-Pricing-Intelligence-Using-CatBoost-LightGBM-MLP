@@ -167,6 +167,14 @@ def _ft_summary(rows: list[dict[str, Any]], catalog: Optional[dict[str, Any]]) -
                                       label_of=firsttrip._ft_coupon_label)
 
 
+def _describe_empty_b2c_har(har_path: str) -> str:
+    """firsttrip.describe_b2c_har, but a reason that can't be worked out is never fatal."""
+    try:
+        return firsttrip.describe_b2c_har(har_path)
+    except Exception as exc:  # noqa: BLE001 — the run carries on without the reason
+        return f"no flights could be read from it ({exc})"
+
+
 def _collect_firsttrip_b2c_rows(
         rows_by_route: dict[tuple[str, str, str], list[dict[str, Any]]],
         common_fee: Optional[float] = None, card_fee: Optional[float] = None,
@@ -703,6 +711,10 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
     # or wasn't configured, a saved b2c-api.firsttrip.com search HAR supplies the
     # same rows. Live wins per route; the HAR only fills routes live didn't cover.
     b2c_har_used: list[str] = []
+    # Why each FT B2C HAR gave no flights — shown to the user, since for anyone
+    # without live search the HAR is FirstTrip B2C's only source.
+    b2c_har_notes: list[str] = []
+    b2c_har_failed = 0
     if firsttrip_b2c_hars:
         live_covered = {(o, d) for (o, d, _dt), rws in b2c_rows_by_route.items() if rws}
         for h in firsttrip_b2c_hars:
@@ -711,6 +723,13 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
                 har_rows = firsttrip.parse_b2c_har(h)
             except Exception as exc:  # noqa: BLE001
                 print(f"  ! FT B2C HAR {Path(h).name}: {exc}")
+                b2c_har_notes.append(f"{Path(h).name}: could not be read ({exc})")
+                b2c_har_failed += 1
+                continue
+            if not har_rows:
+                why = _describe_empty_b2c_har(h)
+                print(f"  ! FT B2C HAR {Path(h).name}: {why}")
+                b2c_har_notes.append(f"{Path(h).name}: {why}")
                 continue
             groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
             for r in har_rows:
@@ -738,8 +757,9 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
             [r for rows in ft_b2b_rows_per_har for r in rows],
             [r for rows in b2c_rows_by_route.values() for r in rows])
         if tb_health["source"] == "none":
-            print("  ! true-base: no exact-base source (FT B2B HAR / domestic route) — "
-                  "BDFare/AKIJ kept on their own base (NOT normalized)")
+            if bdfare_hars or akij_hars:   # only they get re-based; otherwise it's noise
+                print("  ! true-base: no exact-base source (FT B2B HAR / domestic route) — "
+                      "BDFare/AKIJ kept on their own base (NOT normalized)")
         else:
             true_base = oracle
     tb_tag = "  [true-base]" if true_base is not None else ""
@@ -822,6 +842,13 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
         sources["Firsttrip-B2C"] = " | ".join(parts)
         channel_status["Firsttrip-B2C"] = ("ok" if channel_cells["Firsttrip-B2C"]
                                            else "captured_but_empty")
+    elif firsttrip_b2c_hars:
+        # HAR only (no live routes) and it gave no flights: name the channel, or it
+        # disappears from the run with no reason given.
+        sources["Firsttrip-B2C"] = "HAR: " + ", ".join(Path(h).name for h in firsttrip_b2c_hars)
+        channel_status["Firsttrip-B2C"] = (
+            "parse_failed" if b2c_har_failed == len(firsttrip_b2c_hars)
+            else "captured_but_empty")
 
     if manual_overrides:
         _apply_manual_overrides(channel_cells, sources, manual_overrides)
@@ -895,6 +922,8 @@ def _build_report(date: Optional[str], routes: list[tuple[str, str, Optional[str
         # their empty wallet/card cells are a real 0, others' are "not captured"
         "ft_offer_answered": sorted(f"{m}|{a}" for m, a in ft_catalog.get("answered") or []),
         "ft_offer_failed": [f"{a} ({m}): {why}" for m, a, why in ft_catalog.get("failed") or []],
+        # each FT B2C HAR that gave no flights, with the reason (shown as a warning)
+        "ft_b2c_har_notes": b2c_har_notes,
         # telco partners listed but some operators' rates not captured (needs a verified number)
         "ft_telco_uncaptured": any(
             name not in {p["operator"] for p in ft_catalog.get("perk_offers") or [] if p["market"] == m}

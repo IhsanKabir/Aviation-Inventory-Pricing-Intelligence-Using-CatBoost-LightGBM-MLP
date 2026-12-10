@@ -6,6 +6,7 @@ import {
   getDiscountAccess,
   getDiscountHistory,
   getDiscountReport,
+  isNotNormalized,
   type DiscountGridBlock,
   type DiscountReportPayload,
 } from "@/lib/discounts";
@@ -275,7 +276,7 @@ export default async function DiscountComparisonPage({ searchParams }: PageProps
         </div>
       </section>
 
-      {report.normalized === false ? (
+      {isNotNormalized(report) ? (
         <section className="status-banner dg-banner-warn" role="status">
           Not normalized: no exact-base source was available for this run — BDFare/AKIJ are shown on
           their own (altered) base. Capture a FirstTrip B2B HAR to normalize.

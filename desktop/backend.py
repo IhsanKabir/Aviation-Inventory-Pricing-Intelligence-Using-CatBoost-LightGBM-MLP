@@ -856,6 +856,11 @@ class DesktopApi(MarketApiMixin, RoutesApiMixin):
                 warnings.append("The live FirstTrip B2C fetch returned no data — "
                                 "see the run log (network block, Cloudflare "
                                 "challenge, or no fares for that date).")
+            if report.get("channel_status", {}).get("Firsttrip-B2C") in (
+                    "captured_but_empty", "parse_failed") and report.get("ft_b2c_har_notes"):
+                warnings.append("FirstTrip B2C is missing from this report — no flights "
+                                "were found in your FirstTrip HAR. "
+                                + " · ".join(report["ft_b2c_har_notes"][:3]) + ".")
             with_data = [lab for lab, st in (report.get("channel_status") or {}).items()
                          if st == "ok"]
             summary = (f"{len(report.get('by_route') or [])} route(s), "
