@@ -26,6 +26,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from modules.har_io import load_har
+
 AIRLINE_ALIAS = {"3L": "G9"}
 
 
@@ -124,7 +126,7 @@ def _commission_row(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def parse_commissions(path: str | Path) -> List[Dict[str, Any]]:
     """Per-offer agent commission from an AKIJ Air search HAR."""
-    har = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    har = load_har(path)
     rows: List[Dict[str, Any]] = []
     seen: set = set()
     for entry in har.get("log", {}).get("entries", []):

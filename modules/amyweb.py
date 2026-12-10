@@ -24,6 +24,8 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
+from modules.har_io import load_har
+
 LOG = logging.getLogger(__name__)
 
 API_URL = os.getenv("AMYWEB_API_URL", "https://amyx.amybd.com/api.aspx")
@@ -287,7 +289,7 @@ def parse_agent_har(path: str | Path) -> List[Dict[str, Any]]:
     into per-airline commission rows. Auth is by session cookie, so the live
     public fetch_flights() cannot see net_pay; this HAR path is the agent surface.
     """
-    har = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    har = load_har(path)
     entries = har.get("log", {}).get("entries", [])
     rows: List[Dict[str, Any]] = []
     seen: set = set()

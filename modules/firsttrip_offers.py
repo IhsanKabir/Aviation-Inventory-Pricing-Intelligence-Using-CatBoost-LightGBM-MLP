@@ -31,6 +31,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from modules.har_io import load_har
+
 API = "https://b2c-api.firsttrip.com/flight/api/v1/DiscountsAndCoupons"
 OFFER_LIST = "/DiscountsAndCoupons/GetOfferList"
 PERK_LIST = "/DiscountsAndCoupons/GetPerkOfferList"
@@ -161,7 +163,7 @@ def dynamic_pct(row: Dict[str, Any]) -> float:
 
 
 def _load(path: str | Path) -> Dict[str, Any]:
-    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    return load_har(path)
 
 
 def _partner(name: str) -> str:

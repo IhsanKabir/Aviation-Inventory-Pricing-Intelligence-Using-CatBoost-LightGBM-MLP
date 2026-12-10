@@ -28,6 +28,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Dict, List, Optional
 
+from modules.har_io import load_har
+
 DOMESTIC_AIRPORTS = {"DAC", "CGP", "CXB", "ZYL", "SPD", "BZL", "RJH", "JSR", "SAH", "TKR", "IRD", "KMI"}
 AIRLINE_ALIAS = {"3L": "G9"}
 
@@ -180,7 +182,7 @@ def parse_commissions(path: str | Path,
       airline_ratio / har_avg_ratio / default_ratio — ESTIMATES, marked so the
                 grid can render them as '~x.x'.
     base_index maps fare_match_key(...) -> (base_fare, source_label)."""
-    har = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    har = load_har(path)
     entries = har.get("log", {}).get("entries", [])
     fares = _harvest_fare_details(entries)
     base_index = base_index or {}
