@@ -182,14 +182,25 @@ export default function HarGuidePage() {
         </div>
 
         <div className="dg-cat dg-cat--c">
-          <h3>Category C — No capture needed (live)</h3>
-          <div className="dg-cat-sites">FirstTrip B2C</div>
+          <h3>Category C — FirstTrip B2C</h3>
+          <div className="dg-cat-sites">firsttrip.com</div>
           <p style={{ lineHeight: 1.8, margin: 0 }}>
-            Fetched live by the app — just set routes and a <strong>future</strong>{" "}
-            travel date. If the Run log says the live fetch failed, capture
-            firsttrip.com with the general procedure and name it{" "}
-            <code>b2c-api.firsttrip.har</code> — the app uses it as a failsafe.
+            <strong>Capture it like the other sites.</strong> Log in on firsttrip.com,
+            open DevTools, search the route, and <strong>wait for every airline&apos;s
+            results to finish loading</strong>. For the bKash / Nagad / card coupons,
+            also click a flight and continue to the payment page. Then export, e.g.{" "}
+            <code>firsttrip_b2c dac-cxb.har</code>. One search per HAR is safest; a
+            HAR saved from the payment page alone has no flights in it.
           </p>
+          <div className="dg-exception">
+            <strong>Admin only:</strong> the app can fetch FirstTrip B2C live instead —
+            set routes and a <strong>future</strong> travel date. A FirstTrip HAR in
+            the folder still fills any route the live fetch missed.
+            <br />
+            <strong>If the report says no flights were found in your FirstTrip
+            HAR</strong>, the warning says why — usually the search wasn&apos;t in the
+            capture, or the browser saved it without its results.
+          </div>
         </div>
       </section>
 

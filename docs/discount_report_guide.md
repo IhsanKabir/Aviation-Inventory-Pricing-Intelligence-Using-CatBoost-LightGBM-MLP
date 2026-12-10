@@ -89,7 +89,7 @@ In Chrome DevTools (F12) → **Network** tab:
 
 | Channel | Site | Login? | What to do | Where the data is | Filename must contain |
 |---|---|---|---|---|---|
-| **FirstTrip B2C** | — | — | nothing — fetched **live** by `--routes` | live API | (none) |
+| **FirstTrip B2C** | firsttrip.com | yes (for coupons) | search route/date; **wait for all results to load**; for bKash/Nagad/card coupons also open a flight's payment page. (Admin: fetched **live** by `--routes` instead.) | search (`b2c-api.firsttrip.com/flight/api/v1/Search`) | `firsttrip_b2c` |
 | **FirstTrip B2B** → USBA row | booking.firsttrip.com | yes (agent) | search route/date; **wait for all airlines to finish loading** | search (Progressive) | `booking.firsttrip` |
 | **BDFare** | bdfare.com/searchpad | yes (agent) | search route/date; optionally click a flight (improves base-fare accuracy) | search (AirSearch) | `bdfare` |
 | **Amy** | amyweb.amybd.com (agent) | yes (agent) | search route/date | search (api.aspx) | `amyweb` or `amybd` |

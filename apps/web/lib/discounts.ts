@@ -49,6 +49,15 @@ export interface DiscountReportPayload {
   prev_report_date?: string | null;
 }
 
+/** Channels whose cells are re-based onto the exact base fare. */
+const REBASED_CHANNELS = ["BDFare", "AKIJ AIR-B2B"];
+
+/** "Not normalized" only matters when the report has BDFare or AKIJ data. */
+export function isNotNormalized(report: DiscountReportPayload): boolean {
+  const status = report.channel_status ?? {};
+  return report.normalized === false && REBASED_CHANNELS.some((lab) => status[lab] === "ok");
+}
+
 export interface StoredDiscountReport {
   report_id: string;
   report_date: string;

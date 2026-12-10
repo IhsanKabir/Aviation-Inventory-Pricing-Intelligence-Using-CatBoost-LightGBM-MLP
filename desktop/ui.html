@@ -764,6 +764,14 @@ function gridTable(title, block, channelStatus, hideBlankRows) {
     <div class="table-wrap"><table><thead>${head}</thead><tbody>${body}${best}</tbody></table></div>`;
 }
 
+// Only BDFare and AKIJ get re-based onto the exact base fare, so "not normalized"
+// means nothing in a run that has no BDFare or AKIJ data.
+function notNormalized(report) {
+  const status = (report && report.channel_status) || {};
+  return report.normalized === false
+    && ["BDFare", "AKIJ AIR-B2B"].some((lab) => status[lab] === "ok");
+}
+
 function renderReport(report, prevAvailable) {
   hasDiscountResult = true;
   document.getElementById("result-card").style.display = "";
@@ -771,7 +779,7 @@ function renderReport(report, prevAvailable) {
     `${report.report_date} / ${report.report_time}hrs` +
     (prevAvailable ? ` · changes vs your previous capture${report.prev_report_date ? ` (${report.prev_report_date})` : ""}` : " · first capture on this machine (no change diff)");
   document.getElementById("banners").innerHTML = "";
-  if (report.normalized === false) {
+  if (notNormalized(report)) {
     addBanner("warn", "NOT NORMALIZED: no exact-base source (FirstTrip B2B HAR / live route) — BDFare & AKIJ are on their own base. Capture a FirstTrip B2B HAR to fix.");
   }
   shownReport = report;
@@ -1149,7 +1157,7 @@ async function exportXlsx() {
 }
 
 async function syncNow() {
-  if (lastReport && lastReport.normalized === false) {
+  if (lastReport && notNormalized(lastReport)) {
     if (!confirm("This report is NOT normalized (BDFare/AKIJ on their own base). Sync anyway?")) return;
   }
   const result = await api().sync_now();
