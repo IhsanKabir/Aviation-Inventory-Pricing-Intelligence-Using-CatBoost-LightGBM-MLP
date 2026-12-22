@@ -65,6 +65,10 @@ HAR: dict[str, Source] = {
     "amy": Source("amy", "Amy (HAR)", "har", False, True,
                   note="Amy captures have fares but no flight numbers, so they count for "
                        "Fare Comparison only."),
+    "crane": Source("crane", "Nepal Airlines (HAR)", "har", True, True,
+                    note="book-nac.crane.aero: flights and the cheapest fare per cabin; a "
+                         "fare's tax breakdown comes from its cart page. Prices -> BDT at "
+                         "the day's rate."),
     "bdfare": Source("bdfare", "BDFare (HAR)", "har", False, False,
                      note="No flight-row parser - cannot feed these views."),
     "akij": Source("akij", "AKIJ (HAR)", "har", False, False,

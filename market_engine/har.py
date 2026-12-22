@@ -29,6 +29,7 @@ PARSERS: dict[str, tuple] = {
     "gozayaan": ("modules.gozayaan_har", "parse_har"),
     "firsttrip_b2c": ("modules.firsttrip", "parse_b2c_har"),
     "amy": ("modules.amyweb", "parse_agent_har"),
+    "crane": ("modules.crane_har", "parse_har"),
 }
 
 
