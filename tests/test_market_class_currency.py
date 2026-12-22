@@ -201,7 +201,7 @@ def test_tables_sit_side_by_side_like_fares_by_class():
 
     r, c = shown.find("MH / DAC-JHB")
     width = 1 + len(FIGURES) * 2                    # RBD + OW and RT figures
-    assert shown(r, c + width + 1) == "OD / DAC-JHB"
+    assert shown(r, c + width) == "OD / DAC-JHB"     # touching, no blank column
     assert shown(r + 1, c) == "via KUL  ·  in USD"
     assert [shown(r + 2, c + 1), shown(r + 2, c + 1 + len(FIGURES))] == ["OW", "RT"]
     assert [shown(r + 3, c + i) for i in range(6)] == ["RBD"] + list(FIGURES)
@@ -239,7 +239,7 @@ def test_tax_codes_sit_under_each_table_in_its_currency():
     assert shown(r + 3, c + 1) == (                                # a spread: "low-high"
         f'=IFERROR(TEXT(ROUND(4000/{usd},0),"#,##0")&"-"&'
         f'TEXT(ROUND(6000/{usd},0),"#,##0"),"")')
-    assert shown(r + 3, c + 2) == "2 of 4"
+    assert shown(r + 3, c + 3) == "2 of 4"      # the amount spans 2 columns
 
 
 def test_tables_close_up_when_an_airline_is_set_to_no():
@@ -272,15 +272,24 @@ def test_empty_rows_are_filtered_out_and_come_back_with_their_tables():
     assert ws.auto_filter.ref.startswith(ws.cell(1, col).column_letter)
     assert flt.filters.filter == ["show"]
     shown = _Shown(ws.parent)
-    r, _c = shown.find("QR / DAC-JHB")                   # alone on the second row
-    rows_formula = ws.cell(r + 5, col).value
-    assert rows_formula.startswith("=IF(SUMPRODUCT(--(LEN($A") and f"{r + 5})>0" in rows_formula
-    # QR has one class line and no taxes: the rows below it start hidden ...
-    assert not ws.row_dimensions[r + 4].hidden
-    assert all(ws.row_dimensions[r + dr].hidden for dr in range(5, 12))
-    # ... while the first row of tables, holding MH's taxes, keeps them shown
-    top, _ = shown.find("MH / DAC-JHB")
-    assert not any(ws.row_dimensions[top + dr].hidden for dr in range(0, 12))
+    top, _c = shown.find("MH / DAC-JHB")
+    assert shown.find("QR / DAC-JHB")[0] == top          # same row as MH
+    # every row of the route shows while anything sits on it (here MH's taxes,
+    # under QR's single class line), so none starts hidden
+    rows_formula = ws.cell(top + 5, col).value
+    assert rows_formula.startswith("=IF(SUMPRODUCT(--(LEN($A")
+    assert f"{top + 5})>0" in rows_formula
+    assert not any(ws.row_dimensions[top + dr].hidden for dr in range(0, 11))
+
+
+def test_a_routes_tables_never_wrap_onto_a_second_row():
+    many = [_table("DAC", "JHB", a, [_line("Y", 50000.0, 35000.0, 5000.0, 10000.0)])
+            for a in ("OD", "EK", "QR", "SQ", "TG", "UL", "WY")]
+    tables = CC.tables_from_class_tables(_class_tables()[:1] + many, COUNTRIES, CURRENCIES)
+    shown = _Shown(_book(tables))
+    rows_ = {shown.find(f"{a} / DAC-JHB")[0] for a in ("MH", "OD", "EK", "QR", "SQ", "TG",
+                                                         "UL", "WY")}
+    assert len(rows_) == 1                                # eight tables, one row
 
 
 def test_tick_list_has_a_yes_no_dropdown_per_airline():

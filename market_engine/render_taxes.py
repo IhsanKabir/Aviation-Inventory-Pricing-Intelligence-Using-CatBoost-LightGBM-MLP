@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Iterable, Optional
 
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from market_engine import taxes as T
 from market_engine.render import HDR_FILL, HDR_FONT, NOTE_FONT, WARN_FILL, _widths
@@ -192,13 +192,21 @@ def write_comparison(ws, groups: list, title: str, note: str = "",
     ws.freeze_panes = "B4"
 
 
-#: Side-by-side tables per band: a route with 20 routings wraps onto new bands
-#: instead of running 100 columns wide.
-TABLES_PER_BAND = 6
+#: A route's tables sit side by side in ONE row, however many there are: the
+#: user compares a route across airlines, and a second row broke that.
+GRID = Side(style="thin", color="BFBFBF")      # between a table's cells
+EDGE = Side(style="medium", color="1F4E78")    # around each table
+RIGHT = Alignment(horizontal="right")
+INDENT = Alignment(horizontal="left", indent=1)
 
 
-def _bands(items: list, size: int = TABLES_PER_BAND) -> list:
-    return [items[i:i + size] for i in range(0, len(items), size)]
+def _box(ws, top: int, left: int, bottom: int, right: int) -> None:
+    """A thin grid inside a table and a medium edge around it."""
+    for r in range(top, bottom + 1):
+        for c in range(left, right + 1):
+            ws.cell(r, c).border = Border(
+                left=EDGE if c == left else GRID, right=EDGE if c == right else GRID,
+                top=EDGE if r == top else GRID, bottom=EDGE if r == bottom else GRID)
 
 
 #: Base with YQ is the column the GDS report highlights: the fare an airline
@@ -213,8 +221,8 @@ def write_fares_by_class(ws, tables: list, title: str, note: str = "",
     """Per route: one table per airline/routing side by side, a line per booking
     class - upper cabins, a blank line, then economy, highest fare first - and the
     routing's tax codes under each table. With round trips, every table has OW
-    figures then RT figures across each line (OW | RT over them), 3 tables per
-    band instead of 6 so the sheet stays readable."""
+    figures then RT figures across each line (OW | RT over them). A route's
+    tables always share one row, touching, each boxed."""
     ws.cell(1, 1, title).font = Font(bold=True, size=12)
     sites = sorted({s for t in tables for s in t.sources})
     rt = any(t.has_round_trip for t in tables)
@@ -231,7 +239,6 @@ def write_fares_by_class(ws, tables: list, title: str, note: str = "",
             ).font = NOTE_FONT
     r = max(_banner(ws, 3, note), 4)
     width = 1 + len(FIGURES) * len(trips)
-    per_band = TABLES_PER_BAND if trips == ["OW"] else RT_TABLES_PER_BAND
     section = None
     by_route: list = []
     for t in tables:
@@ -247,23 +254,20 @@ def write_fares_by_class(ws, tables: list, title: str, note: str = "",
             r += 2
         ws.cell(r, 1, f"{route} {_arrow(ts[0])}").font = Font(bold=True)
         r += 1
-        for band in _bands(ts, per_band):
-            # every table of a band gets as many class lines as its longest one,
-            # so the "Taxes (BDT)" blocks start on one row and compare across
-            depth = max(len(t.lines) + (1 if t.split_cabins else 0) for t in band)
-            bottom = r
-            for k, t in enumerate(band):
-                bottom = max(bottom, _class_table(ws, r, 1 + k * (width + 1), t, depth,
-                                                  trips))
-            r = bottom + 2
-    _widths(ws, (CLASS_WIDTHS[:1] + CLASS_WIDTHS[1:] * len(trips) + [3]) * per_band)
+        # every table gets as many class lines as the route's longest, so the
+        # "Taxes" blocks start on one row and compare across
+        depth = max(len(t.lines) + (1 if t.split_cabins else 0) for t in ts)
+        bottom = r
+        for k, t in enumerate(ts):
+            bottom = max(bottom, _class_table(ws, r, 1 + k * width, t, depth, trips))
+        r = bottom + 2
+    most = max((len(ts) for _route, ts in by_route), default=1)
+    _widths(ws, (CLASS_WIDTHS[:1] + CLASS_WIDTHS[1:] * len(trips)) * most)
     ws.freeze_panes = "A4"
 
 
 #: a class line's figures, in column order, for each trip
 FIGURES = CLASS_COLUMNS[1:]
-#: tables per band once each carries OW and RT figures (twice as wide)
-RT_TABLES_PER_BAND = 3
 
 
 def _class_trips(tables: list) -> list:
@@ -281,6 +285,17 @@ def _figures(line, trip: str) -> tuple:
     return line.base, line.surcharge, line.base_with_yq, line.tax, line.gross
 
 
+#: Under a table, a tax amount spans the Base and YQ+YR columns (a range such
+#: as "8,666-11,865" is wider than one), and a note sits in the next column.
+TAX_NOTE = 3
+
+
+def _tax_amount(ws, r: int, c: int, value) -> None:
+    ws.merge_cells(start_row=r, start_column=c + 1, end_row=r, end_column=c + 2)
+    if value is not None:
+        _put(ws, r, c + 1, value).alignment = RIGHT
+
+
 def _class_table(ws, r: int, c: int, t, depth: int = 0, trips: tuple = ("OW",)) -> int:
     """One airline's table at (r, c), its class lines padded to `depth`; with
     round trips an OW | RT row heads the figure groups. -> the last row it used."""
@@ -290,6 +305,7 @@ def _class_table(ws, r: int, c: int, t, depth: int = 0, trips: tuple = ("OW",)) 
     trips = list(trips)
     n = len(FIGURES)
     width = 1 + n * len(trips)
+    top = r
     ws.merge_cells(start_row=r, start_column=c, end_row=r, end_column=c + width - 1)
     head = ws.cell(r, c, f"{t.airline} / {t.route}")
     head.font, head.fill, head.alignment = HDR_FONT, HDR_FILL, CENTER
@@ -329,29 +345,34 @@ def _class_table(ws, r: int, c: int, t, depth: int = 0, trips: tuple = ("OW",)) 
             rt = trip == "RT" and len(trips) > 1
             for i, v in enumerate(_figures(line, trip)):
                 cell = _put(ws, r, at + i, round(v) if v is not None else None)
+                cell.alignment = RIGHT
                 if rt or i == n - 1:
                     cell.font = Font(bold=i == n - 1, color=RT_FONT.color if rt else None)
         r += 1
     r = max(r, lines_end)
     if t.codes or t.total_high:
-        r += 1
-        ws.cell(r, c, "Taxes (BDT)" if t.codes_trip == "OW"
-                else "Taxes (BDT, round trip)").font = Font(bold=True, size=9)
+        ws.merge_cells(start_row=r, start_column=c, end_row=r, end_column=c + width - 1)
+        cell = ws.cell(r, c, "Taxes (BDT)" if t.codes_trip == "OW"
+                       else "Taxes (BDT, round trip)")
+        cell.font, cell.fill, cell.alignment = Font(bold=True, size=9), SUB_FILL, INDENT
         r += 1
         ordered = ([x for x in t.codes if x[0] in T.SURCHARGES]
                    + [x for x in t.codes if x[0] not in T.SURCHARGES])
         for code, lo, hi, cnt in ordered:
-            ws.cell(r, c, code).font = Font(size=9, bold=code in T.SURCHARGES)
-            _put(ws, r, c + 1, _range((lo, hi)))
+            cell = ws.cell(r, c, code)
+            cell.font, cell.alignment = Font(size=9, bold=code in T.SURCHARGES), INDENT
+            _tax_amount(ws, r, c, _range((lo, hi)))
             if cnt < t.fares:
-                ws.cell(r, c + 2, f"{cnt} of {t.fares}").font = NOTE_FONT
+                ws.cell(r, c + TAX_NOTE, f"{cnt} of {t.fares}").font = NOTE_FONT
             r += 1
-        ws.cell(r, c, "Total").font = Font(bold=True, size=9)
-        if t.total_high is not None:
-            _put(ws, r, c + 1, _range((t.total_low, t.total_high)))
+        cell = ws.cell(r, c, "Total")
+        cell.font, cell.alignment = Font(bold=True, size=9), INDENT
+        _tax_amount(ws, r, c, _range((t.total_low, t.total_high))
+                    if t.total_high is not None else None)
         if not t.codes:
-            ws.cell(r, c + 2, "no tax codes sent").font = NOTE_FONT
+            ws.cell(r, c + TAX_NOTE, "no tax codes sent").font = NOTE_FONT
         r += 1
+    _box(ws, top, c, r - 1, c + width - 1)
     return r - 1
 
 
