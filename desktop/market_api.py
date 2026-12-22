@@ -52,6 +52,21 @@ def _cells(table, best: dict) -> list:
             for c in table.cells]
 
 
+def _market_rates() -> tuple[dict, str]:
+    """Today's market rates for the USD & Local sheet, and where they came from.
+    Offline (or the feed down) -> ({}, ""): the sheet then asks for the rates
+    rather than the export failing."""
+    try:
+        from modules import fx
+        rates, day = fx.market_rates()
+    except Exception:  # noqa: BLE001 — rates are a convenience; never block an export
+        return {}, ""
+    if not rates or not day:
+        return {}, ""
+    when = datetime.strptime(day, "%Y-%m-%d").strftime("%d %b %Y")
+    return rates, f"the market rate of {when} (open.er-api.com)"
+
+
 class MarketApiMixin:
     """Schedule and fare views over live sources."""
 
@@ -458,6 +473,7 @@ class MarketApiMixin:
         path = Path(str(target))
         if path.suffix.lower() != ".xlsx":
             path = path.with_suffix(".xlsx")
+        fx_rates, fx_note = _market_rates() if last.get("table") is not None else ({}, "")
         try:
             written = write_workbook(path, patterns=last.get("patterns"),
                                      sched=last.get("sched"), table=last.get("table"),
@@ -467,7 +483,8 @@ class MarketApiMixin:
                                      rows=(list(last["table"].rows)
                                            if last.get("table") is not None else None),
                                      rt_table=last.get("rt_table"),
-                                     class_airlines=picked)
+                                     class_airlines=picked,
+                                     fx_rates=fx_rates, fx_note=fx_note)
         except OSError as exc:
             return {"ok": False, "error": "Could not write the file: {}".format(exc)}
         self._log_usage("market_export", target=last["kind"])

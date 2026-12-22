@@ -41,6 +41,7 @@ CURRENCY_SHEET = "Fares by Class - USD & Local"
 DATA_SHEET = "USD & Local data"
 FIGURES = ("Base", "YQ+YR", "Base with YQ", "Tax", "Gross")
 RATE_FILL = PatternFill("solid", fgColor="FFFF00")
+PROMPT_FONT = Font(bold=True, color="C00000", size=9)
 HIDDEN_FILL = PatternFill("solid", fgColor="FFFFFF", bgColor="FFFFFF")
 NUMBER = "#,##0"
 SHOW, HIDE = "Yes", "No"
@@ -305,7 +306,29 @@ def _write_rates(ws, currencies: list, rates: dict) -> dict:
         cell = ws.cell(TOP + i, 2, 1 if cur == HOME_CURRENCY else rates.get(cur))
         cell.fill, cell.number_format = RATE_FILL, "0.0000"
         refs[cur] = _ref(CURRENCY_SHEET, 2, TOP + i)
+        if cur != HOME_CURRENCY:
+            # An empty rate blanks every amount in that currency; say so beside it,
+            # or the sheet reads as "no fares" (field report, 2026-12-22).
+            ws.cell(TOP + i, 3, f'=IF(B{TOP + i}="","\u2190 type rate","")'
+                    ).font = PROMPT_FONT
     return refs
+
+
+def _rates_note(ws, currencies: list, rates: dict, rates_note: str) -> None:
+    """Row 4: where the rates came from, or that they still need typing."""
+    foreign = [c for c in currencies if c != HOME_CURRENCY]
+    if not foreign:
+        return
+    missing = [c for c in foreign if not rates.get(c)]
+    if not missing:
+        text, font = (f"Rates filled in with {rates_note}. Type your own rate in a "
+                      "yellow cell to replace it."), NOTE_FONT
+    else:
+        text, font = (f"Type BDT for 1 {', '.join(missing)} in the yellow cell(s) below — "
+                      "until then the amounts in that currency stay blank"
+                      + (f" (the others use {rates_note})" if rates_note
+                         and len(missing) < len(foreign) else "") + "."), PROMPT_FONT
+    ws.cell(TOP - 1, 1, text).font = font
 
 
 def _write_ticks(ws, airlines: list) -> dict:
@@ -429,9 +452,10 @@ def _write_band(ws, r: int, band: list, first: int, where: _Route, rng: str,
 
 
 def write_class_currency_sheet(ws, tables: list, title: str, rates=None,
-                               selected_airlines=()) -> None:
+                               selected_airlines=(), rates_note: str = "") -> None:
     """Tables from class_currency (tables_from_class_tables / tables_from_workbook).
     `rates`: {currency: BDT for 1} to pre-fill; blank cells are for the user.
+    `rates_note`: where the rates came from, e.g. "the market rate of 22 Dec 2026".
     `selected_airlines`: only these airlines get tables (blank = all; picked
     airlines with no fares in the run are ignored). Adds the hidden DATA_SHEET
     to ws's workbook."""
@@ -442,6 +466,7 @@ def write_class_currency_sheet(ws, tables: list, title: str, rates=None,
     _intro(ws, title, airlines, selected)
     currencies = _currencies(tables)
     rate_refs = _write_rates(ws, currencies, rates or {})
+    _rates_note(ws, currencies, rates or {}, rates_note)
     ticks = _write_ticks(ws, list(dict.fromkeys(t.airline for t in tables)))
     trips = _trips(tables)
     routes = _by_route(tables)
