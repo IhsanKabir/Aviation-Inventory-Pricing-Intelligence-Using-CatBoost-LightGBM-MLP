@@ -53,6 +53,7 @@ hiddenimports += [
     "engines", "engines.schedule_view",
     "core", "core.field_quality", "core.flight_number",
     "modules.firsttrip", "modules.biman", "modules.amyweb",
+    "modules.fx",                 # USD & Local rates, imported at export time
 ]
 
 # Bundle the FULL runtime of the GUI stack — hooks alone miss the .NET pieces.

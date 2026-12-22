@@ -417,3 +417,80 @@ def test_airline_codes_from_the_page_are_cleaned():
 
     assert _airline_codes(["mh", " OD", "MH", "", "TOOLONG", "<b>"]) == ["MH", "OD"]
     assert _airline_codes(None) == []
+
+
+# ── rates: pre-filled from the market, or a prompt where one is missing ────────
+# Field report (2026-12-22): KTM-KUL in NPR showed no amounts at all, because the
+# rate cells were left empty and nothing said that was why.
+
+
+def _note(ws):
+    top = next(r for r in range(1, 20) if ws.cell(r, 1).value == "Currency")
+    return str(ws.cell(top - 1, 1).value or "")
+
+
+def _sheet(rates, rates_note=""):
+    wb = Workbook()
+    ws = wb.active
+    ws.title = CURRENCY_SHEET
+    write_class_currency_sheet(ws, _tables(), "t", rates=rates, rates_note=rates_note)
+    return ws
+
+
+def test_prefilled_rates_say_where_they_came_from():
+    ws = _sheet({"USD": 124.95, "MYR": 29.98}, "the market rate of 22 Dec 2026")
+    assert _note(ws).startswith("Rates filled in with the market rate of 22 Dec 2026")
+
+
+def test_a_missing_rate_is_named_above_the_rates_and_beside_its_cell():
+    ws = _sheet({"USD": 124.95}, "the market rate of 22 Dec 2026")
+    note = _note(ws)
+    assert note.startswith("Type BDT for 1 MYR in the yellow cell(s)")
+    assert "the others use the market rate of 22 Dec 2026" in note
+    rows = _rate_rows(ws)
+    myr_row = rows["MYR"][0]
+    assert ws.cell(myr_row, 3).value == f'=IF(B{myr_row}="","\u2190 type rate","")'
+
+
+def test_no_rates_at_all_asks_for_every_one():
+    ws = _book(_tables())[CURRENCY_SHEET]
+    assert _note(ws).startswith("Type BDT for 1 USD, MYR in the yellow cell(s)")
+    assert "the others" not in _note(ws)
+
+
+def test_export_fills_the_rates_it_is_given(tmp_path):
+    from datetime import date, datetime
+
+    from market_engine.collect import CollectResult
+    from market_engine.fares import build_fares
+    from market_engine.render import write_workbook
+    from market_engine.rows import FlightRow
+
+    day = date(2027, 1, 5)
+    row = FlightRow(source="FirstTrip", airline="OD", flight_number="100",
+                    origin="DAC", destination="JHB", departure_date=day,
+                    departure_time="07:10", arrival_time="15:00", arrival_date=day,
+                    stops=1, via="KUL", aircraft="", operated_by="", cabin="Economy",
+                    gross_bdt=50000.0, base_bdt=35000.0, base_is_real=True,
+                    seats=None, fetched_at=datetime(2026, 12, 7, 10, 0),
+                    taxes=(("BD", 500), ("YR", 4998)), tax_total=15000.0, rbd="Y")
+    table = build_fares(CollectResult(rows=[row]))
+    out = write_workbook(tmp_path / "m.xlsx", table=table, best_by_route={},
+                         rows=list(table.rows), fx_rates={"USD": 122.5},
+                         fx_note="the market rate of 22 Dec 2026")
+    ws = load_workbook(out)[CURRENCY_SHEET]
+    assert {c: v for c, (_r, v) in _rate_rows(ws).items()} == {"USD": 122.5}
+    assert "22 Dec 2026" in _note(ws)
+
+
+def test_market_rates_never_uses_the_old_built_in_fallbacks(monkeypatch):
+    from modules import fx
+
+    monkeypatch.setattr(fx, "_load_disk", lambda: None)
+    monkeypatch.setattr(fx, "_fetch_live", lambda timeout=20: None)
+    assert fx.market_rates() == ({}, None)          # offline: ask, don't guess
+
+    monkeypatch.setattr(fx, "_fetch_live", lambda timeout=20: {"BDT": 1.0, "NPR": 0.912345})
+    monkeypatch.setattr(fx, "CACHE_PATH", Path(__import__("tempfile").mkdtemp()) / "fx.json")
+    rates, day = fx.market_rates()
+    assert rates["NPR"] == 0.9123 and day == fx._today()

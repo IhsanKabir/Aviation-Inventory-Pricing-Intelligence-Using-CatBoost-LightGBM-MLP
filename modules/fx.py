@@ -41,9 +41,9 @@ def _load_disk() -> Optional[Dict[str, float]]:
     return None
 
 
-def _fetch_live() -> Optional[Dict[str, float]]:
+def _fetch_live(timeout: float = 20) -> Optional[Dict[str, float]]:
     try:
-        r = requests.get(ENDPOINT, timeout=20)
+        r = requests.get(ENDPOINT, timeout=timeout)
         rates = (r.json() or {}).get("rates") or {}
         usd_per = {c: float(v) for c, v in rates.items() if v}  # units of c per 1 USD
         bdt_usd = usd_per.get("BDT")
@@ -59,24 +59,44 @@ def _fetch_live() -> Optional[Dict[str, float]]:
         return None
 
 
-def _rates() -> Dict[str, float]:
-    global _cache
-    if _cache is not None:
-        return _cache
-    _cache = _load_disk()
-    if _cache is None:
-        live = _fetch_live()
-        if live:
-            _cache = live
+def _todays_rates(timeout: float = 20) -> Optional[Dict[str, float]]:
+    """Today's market rates (cached on disk for the day), or None when offline."""
+    rates = _load_disk()
+    if rates is None:
+        rates = _fetch_live(timeout)
+        if rates:
             try:
                 CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-                CACHE_PATH.write_text(json.dumps({"date": _today(), "bdt_per": live}, indent=1),
+                CACHE_PATH.write_text(json.dumps({"date": _today(), "bdt_per": rates}, indent=1),
                                       encoding="utf-8")
             except OSError:
                 pass
-        else:
-            _cache = dict(FALLBACK_BDT)
+    return rates
+
+
+def _rates() -> Dict[str, float]:
+    global _cache
+    if _cache is None:
+        _cache = _todays_rates() or dict(FALLBACK_BDT)
     return _cache
+
+
+def market_rates(timeout: float = 8) -> tuple[Dict[str, float], Optional[str]]:
+    """({currency: BDT for 1}, the date they are for) from today's market feed, with
+    FX_<CUR>_BDT overrides on top; ({}, None) when offline. Unlike rate(), never the
+    built-in fallbacks: those are months old, and a blank rate the user is asked to
+    fill beats a wrong one that looks right."""
+    rates = dict(_todays_rates(timeout) or {})
+    if not rates:
+        return {}, None
+    for cur in list(rates):
+        env = os.getenv(f"FX_{cur}_BDT")
+        if env:
+            try:
+                rates[cur] = float(env)
+            except ValueError:
+                pass
+    return {c: round(v, 4) for c, v in rates.items()}, _today()
 
 
 def rate(currency: str) -> float:

@@ -291,11 +291,13 @@ def write_workbook(path: Path, *, patterns=None, sched=None, table=None,
                    best_by_route: Optional[dict] = None, timetable=None,
                    title: str = "", confirmed: Optional[list] = None,
                    rows: Optional[list] = None, rt_table=None,
-                   class_airlines=()) -> Path:
+                   class_airlines=(), fx_rates: Optional[dict] = None,
+                   fx_note: str = "") -> Path:
     """`rows`: the fare rows behind `table`; with them the tax sheets are added.
     `rt_table`: the run's round-trip fares (fares.build_fares(trip="RT")).
     `class_airlines`: the only airlines on the Fares by Class - USD & Local sheet
-    (blank = all)."""
+    (blank = all). `fx_rates` ({currency: BDT for 1}) pre-fill that sheet's rate
+    cells; `fx_note` says where they came from."""
     wb = Workbook()
     wb.remove(wb.active)
     stamp = title or datetime.now().strftime("%d %b %Y %H:%M")
@@ -307,7 +309,7 @@ def write_workbook(path: Path, *, patterns=None, sched=None, table=None,
                         f"Schedule timetable — {stamp}", confirmed=confirmed)
     if table is not None:
         _fare_sheets(wb, table, best_by_route or {}, rows, stamp, rt_table,
-                     class_airlines)
+                     class_airlines, fx_rates, fx_note)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(str(path))
@@ -315,7 +317,8 @@ def write_workbook(path: Path, *, patterns=None, sched=None, table=None,
 
 
 def _fare_sheets(wb, table, best_by_route: dict, rows: Optional[list], stamp: str,
-                 rt_table=None, class_airlines=()) -> None:
+                 rt_table=None, class_airlines=(), fx_rates: Optional[dict] = None,
+                 fx_note: str = "") -> None:
     """Fares, Fare Comparison, Missing / Re-run, then the tax sheets (with rows).
     Round trips (`rt_table`) go under the one-way figures and into the RT columns
     of Fares by Class; the tax sheets stay one-way (a round trip's codes are both
@@ -353,6 +356,7 @@ def _fare_sheets(wb, table, best_by_route: dict, rows: Optional[list], stamp: st
         write_class_currency_sheet(wb.create_sheet(CURRENCY_SHEET),
                                    tables_from_class_tables(classes),
                                    f"Fares by class in USD and local currency — {stamp}",
+                                   rates=fx_rates, rates_note=fx_note,
                                    selected_airlines=class_airlines)
     groups = taxes.group(rows, limits)
     missing = gaps.find(table, rows, groups) + gaps.round_trip(table, rt_table)
