@@ -1327,8 +1327,9 @@ function extraRanges(p) {
 }
 
 // Nepal Airlines (RA) can't be searched by the app — its booking site blocks
-// automated requests. This opens the same searches in the user's own browser,
-// so one HAR covers every route/date. It fetches nothing and touches nothing.
+// automated requests. This opens the same searches in the user's own browser;
+// the capture bookmarklet then saves each page. It fetches nothing, touches
+// nothing, and makes no requests of its own.
 async function nepalLinks() {
   const box = document.getElementById("far_nepal");
   const r = await api().nepal_capture_links(
@@ -1357,15 +1358,20 @@ async function nepalLinks() {
          </span>
        </div>
        <ol style="margin:8px 0;padding-left:18px;line-height:1.7;font-size:12px">
-         <li>In your browser open <b>DevTools (F12) → Network</b> and tick <b>Preserve log</b>.</li>
-         <li>Open each search below, let the flights load, and click the cheapest fare through to its <b>cart</b> (that is where the tax breakdown is).</li>
-         <li>When every search is done, right-click any request → <b>Save all as HAR with content</b>, name it <code>nepal.har</code>, and drop it in your capture folder.</li>
+         <li><b>One-time:</b> add a new browser bookmark, edit it, and paste this as its URL —
+             <button class="secondary" style="padding:3px 10px;font-size:11px" onclick="nepalCopyBookmarklet()">Copy capture bookmarklet</button>
+             (no DevTools, no 90&nbsp;MB HAR).</li>
+         <li>Open each search below and solve the Cloudflare check if it shows. For a fare's full tax breakdown, click it through to its <b>cart</b>.</li>
+         <li>On each page, click your <b>Nepal capture</b> bookmark — a small box counts the pages. When all are done press <b>Export JSON</b> and drop the <code>nepal-*.crane.json</code> in your capture folder.</li>
        </ol>
        <div style="max-height:220px;overflow:auto;border-top:1px solid var(--line);padding-top:6px">${rows}</div>
      </div>`;
   box.style.display = "";
 }
 
+// The capture bookmarklet (source: tools/nepal_bookmarklet.js). Reads the
+// page the user already opened in their own browser; makes no requests.
+const NEPAL_BOOKMARKLET = `javascript:(function () { var KEY = 'otaNepalCapture.v1'; var HOST = 'book-nac.crane.aero'; if (location.hostname.indexOf(HOST) === -1) { alert('Open a Nepal Airlines search on ' + HOST + ' first, then click this.'); return; } function load() { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } } function save(list) { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { alert('Capture store is full - Export then Clear.'); } } function add(list) { var url = location.href; var page = { url: url, html: document.documentElement.outerHTML, at: new Date().toISOString() }; var at = -1; for (var i = 0; i < list.length; i++) { if (list[i].url === url) { at = i; break; } } if (at >= 0) { list[at] = page; } else { list.push(page); } save(list); return list; } function download(list) { if (!list.length) { alert('Nothing captured yet. Open a search and click the bookmarklet.'); return; } var payload = { source: 'crane-bookmarklet', version: 1, captured_at: new Date().toISOString(), pages: [] }; for (var i = 0; i < list.length; i++) { payload.pages.push({ url: list[i].url, html: list[i].html }); } var blob = new Blob([JSON.stringify(payload)], { type: 'application/json' }); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'nepal-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.crane.json'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500); } function button(text, bg, fn) { var b = document.createElement('button'); b.textContent = text; b.style.cssText = 'margin:2px 6px 0 0;border:0;border-radius:6px;padding:6px 10px;color:#fff;cursor:pointer;font:inherit;background:' + bg; b.onclick = fn; return b; } function render(list) { var el = document.getElementById('otaNepalPanel'); if (!el) { el = document.createElement('div'); el.id = 'otaNepalPanel'; el.style.cssText = 'position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:280px;background:#1F4E78;color:#fff;font:13px/1.45 system-ui,Segoe UI,Arial,sans-serif;padding:12px 14px;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.4)'; document.body.appendChild(el); } el.textContent = ''; var title = document.createElement('div'); title.style.cssText = 'font-weight:700;margin-bottom:4px'; title.textContent = 'Nepal capture: ' + list.length + ' page(s)'; el.appendChild(title); var hint = document.createElement('div'); hint.style.cssText = 'opacity:.85;margin-bottom:8px'; hint.textContent = 'Click on each search (and any cart page), then Export.'; el.appendChild(hint); el.appendChild(button('Export JSON', '#2E7D32', function () { download(load()); })); el.appendChild(button('Clear', '#9A2A2A', function () { save([]); render([]); })); el.appendChild(button('Hide', '#55657A', function () { el.remove(); })); } render(add(load())); })();`;
 let nepalAll = [];
 function nepalOpenAll() { nepalAll.forEach(u => api().open_nepal_link(u)); }
 async function nepalCopy() {
@@ -1374,6 +1380,21 @@ async function nepalCopy() {
     const t = document.createElement("textarea");
     t.value = nepalAll.join("\n"); document.body.appendChild(t); t.select();
     document.execCommand("copy"); t.remove(); setStatus("Links copied.");
+  }
+}
+
+// Copies the capture bookmarklet so the user can paste it as a new bookmark's
+// URL. The bookmarklet runs only in their own browser, on pages they opened and
+// passed Cloudflare on; it reads the rendered page and saves a small JSON — the
+// app reads it like a HAR, without the DevTools "Save all as HAR" dance.
+async function nepalCopyBookmarklet() {
+  const text = NEPAL_BOOKMARKLET;
+  const done = "Bookmarklet copied — paste it as a new bookmark's URL, then click it on each Nepal search.";
+  try { await navigator.clipboard.writeText(text); setStatus(done); }
+  catch (e) {
+    const t = document.createElement("textarea");
+    t.value = text; document.body.appendChild(t); t.select();
+    document.execCommand("copy"); t.remove(); setStatus(done);
   }
 }
 

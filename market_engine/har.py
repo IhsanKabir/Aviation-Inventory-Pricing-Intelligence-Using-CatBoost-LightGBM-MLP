@@ -89,6 +89,20 @@ def find_hars(har_dir: Path) -> list:
         return []
 
 
+#: Browser-capture files the Nepal Airlines bookmarklet exports. They carry the
+#: same rendered pages a HAR would, for the one channel (Crane) that cannot be
+#: fetched live, so the Fare tab reads them beside the HARs - minus the 90 MB.
+CAPTURE_SUFFIX = ".crane.json"
+
+
+def find_captures(har_dir: Path) -> list:
+    """Top-level Nepal Airlines browser captures (*.crane.json)."""
+    try:
+        return sorted(p for p in Path(har_dir).glob("*" + CAPTURE_SUFFIX) if p.is_file())
+    except OSError:
+        return []
+
+
 def collect_har_rows(har_dir: Path, *, purpose: str = "fare",
                      channels: Optional[Iterable[str]] = None,
                      progress: Optional[Callable[[str, int, int], None]] = None,
@@ -102,25 +116,35 @@ def collect_har_rows(har_dir: Path, *, purpose: str = "fare",
     rows: list[FlightRow] = []
     notes: list[str] = []
     files = find_hars(har_dir)
-    if not files:
+    captures = find_captures(har_dir)
+    if not files and not captures:
         return rows, ["No .har files in the capture folder."]
 
     wanted = set(channels) if channels is not None else None
+    total = len(files) + len(captures)
     for i, path in enumerate(files, start=1):
         if progress:
-            progress("Reading {}".format(path.name), i, len(files))
-        channels = detect_all(path)
-        if not channels:
+            progress("Reading {}".format(path.name), i, total)
+        found = detect_all(path)
+        if not found:
             notes.append("{}: not a recognized channel".format(path.name))
             continue
-        for channel in channels:
-            rows += _rows_of(path, channel, purpose, wanted, notes, len(channels) > 1)
+        for channel in found:
+            rows += _rows_of(path, channel, purpose, wanted, notes, len(found) > 1)
+    for j, path in enumerate(captures, start=len(files) + 1):
+        if progress:
+            progress("Reading {}".format(path.name), j, total)
+        rows += _rows_of(path, "crane", purpose, wanted, notes, False,
+                         parser=("modules.crane_har", "parse_capture"))
     return rows, notes
 
 
 def _rows_of(path: Path, channel: str, purpose: str, wanted: Optional[set],
-             notes: list, several: bool) -> list:
-    """One channel's rows from one file; why it gave none goes to `notes`."""
+             notes: list, several: bool, parser: Optional[tuple] = None) -> list:
+    """One channel's rows from one file; why it gave none goes to `notes`.
+
+    `parser` overrides the channel's default reader - a browser capture is still
+    the Crane channel but is read by `parse_capture`, not `parse_har`."""
     source = HAR.get(channel)
     label = source.label.replace(" (HAR)", "") if source else channel
     name = "{} ({})".format(path.name, label) if several else path.name
@@ -136,7 +160,7 @@ def _rows_of(path: Path, channel: str, purpose: str, wanted: Optional[set],
             name, purpose, source.note or "this capture cannot answer it"))
         return []
 
-    module_name, func_name = PARSERS[channel]
+    module_name, func_name = parser or PARSERS[channel]
     try:
         func = getattr(__import__(module_name, fromlist=[func_name]), func_name)
         parsed = func(str(path)) or []

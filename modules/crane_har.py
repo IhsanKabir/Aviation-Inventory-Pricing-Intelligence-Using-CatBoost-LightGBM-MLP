@@ -13,11 +13,16 @@ for the fares the user clicked. From it this builds one offer per (itinerary, ca
     whichever currency was captured), so RA sits beside the BDT sources. A fare in
     a currency with no known rate is skipped, with a note, rather than shown wrong.
 
+A whole HAR is one way to hand over those pages; the Nepal Airlines bookmarklet is
+the faster one - it grabs each page's rendered HTML in the browser and exports a
+small *.crane.json, which `parse_capture` reads through the very same readers.
+
 The readers themselves live in modules.crane_ibe (shared with the live test tool);
 this module only matches breakdowns, converts, and shapes the offer dicts.
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -65,14 +70,13 @@ def _iso(day: str, clock: str) -> Optional[str]:
     return f"{d.isoformat()}T{clock or '00:00'}:00"
 
 
-def _breakdowns(entries: list) -> dict:
+def _breakdowns(pages: list) -> dict:
     """{(currency, rounded total): Breakdown} for every cart page, with the fare
-    basis taken from the selectFlight page just before it."""
+    basis taken from the selectFlight page just before it. `pages` is a list of
+    (path, query, body) triples - from a HAR or a browser capture alike."""
     out: dict = {}
     last_basis = ""
-    for entry in entries:
-        path, _q = _entry_url(entry)
-        body = (((entry.get("response") or {}).get("content") or {}).get("text")) or ""
+    for path, _query, body in pages:
         if path.endswith("/ibe/availability/selectFlight"):
             last_basis = C.parse_fare_basis(body) or last_basis
         elif path.endswith("/ibe/availability/basket"):
@@ -138,18 +142,29 @@ def _offer(itinerary, fare, trip: str, rates: _Rates,
     return row
 
 
-def parse_har(har_path: str) -> list[dict[str, Any]]:
-    """Offer rows (adult Economy/Business) from a book-nac.crane.aero HAR."""
-    har = load_har(har_path)
-    entries = list((har.get("log") or {}).get("entries", []))
+def _entry_page(entry: dict) -> tuple:
+    """(path, query, body) from one HAR entry."""
+    path, query = _entry_url(entry)
+    body = (((entry.get("response") or {}).get("content") or {}).get("text")) or ""
+    return path, query, body
+
+
+def _capture_page(page: dict) -> tuple:
+    """(path, query, body) from one browser-capture page {url, html}."""
+    u = urlsplit((page or {}).get("url", "") or "")
+    query = dict(parse_qsl(u.query, keep_blank_values=True))
+    return u.path, query, (page or {}).get("html", "") or ""
+
+
+def _rows_from_pages(pages: list) -> list[dict[str, Any]]:
+    """The one reader both the HAR path and the browser-capture path share.
+    `pages` is a list of (path, query, body) triples."""
     rates = _Rates()
-    breakdowns = _breakdowns(entries)
+    breakdowns = _breakdowns(pages)
     rows: list[dict[str, Any]] = []
-    for entry in entries:
-        path, query = _entry_url(entry)
+    for path, query, body in pages:
         if not path.endswith("/ibe/availability/create"):
             continue
-        body = (((entry.get("response") or {}).get("content") or {}).get("text")) or ""
         trip = "RT" if query.get("tripType") == "ROUND_TRIP" else "OW"
         for itinerary in C.parse_results(body):
             for fare in itinerary.fares:
@@ -158,3 +173,21 @@ def parse_har(har_path: str) -> list[dict[str, Any]]:
                 if row:
                     rows.append(row)
     return rows
+
+
+def parse_har(har_path: str) -> list[dict[str, Any]]:
+    """Offer rows (adult Economy/Business) from a book-nac.crane.aero HAR."""
+    har = load_har(har_path)
+    entries = (har.get("log") or {}).get("entries", [])
+    return _rows_from_pages([_entry_page(e) for e in entries])
+
+
+def parse_capture(capture_path: str) -> list[dict[str, Any]]:
+    """Offer rows from a browser-capture JSON saved by the Nepal Airlines
+    bookmarklet: {"pages": [{"url": ..., "html": ...}, ...]}. The bookmarklet
+    grabs each page's rendered HTML as the browser shows it, so the readers that
+    parse a HAR parse these too - there is no second copy of the parsing logic."""
+    with open(capture_path, encoding="utf-8-sig") as f:
+        data = json.load(f)
+    pages = (data or {}).get("pages") or []
+    return _rows_from_pages([_capture_page(p) for p in pages])

@@ -112,6 +112,27 @@ In Chrome DevTools (F12) → **Network** tab:
 - **One route per HAR is fine**, but capturing both a domestic and an
   international search in the same session gives you both grids from one file.
 
+## Nepal Airlines (Fare tab) — capture without a HAR
+
+Nepal Airlines (RA) can't be fetched live (its site sits behind Cloudflare), and its
+fares live on the **Fare Comparison** tab, not Discounts. You don't need DevTools or a
+HAR for it:
+
+1. On the Fare tab, enter your routes/dates and click **Nepal Airlines links**.
+2. In that panel, **Copy capture bookmarklet** once, and paste it as the URL of a new
+   browser bookmark (name it e.g. "Nepal capture").
+3. Click each search link, solve the Cloudflare check if it shows, and — for a fare's
+   full tax breakdown — click it through to its **cart**.
+4. On each page, click your **Nepal capture** bookmark. A small box counts the pages it
+   has collected so far.
+5. When every search is done, press **Export JSON** in that box and drop the
+   `nepal-*.crane.json` it saves into your capture folder (the same folder as the HARs).
+
+The bookmarklet only reads the page you already opened in your own browser — it makes no
+requests and touches no bot protection — and saves a small JSON instead of a 90 MB HAR.
+The Fare tab reads it exactly like a HAR. The bookmarklet's source is
+`tools/nepal_bookmarklet.js`.
+
 ## ⛔ DON'T capture everything into ONE big HAR
 
 **This is a trap — verified to silently lose data.** In a long, many-site session,

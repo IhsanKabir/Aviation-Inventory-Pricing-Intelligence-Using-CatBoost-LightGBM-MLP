@@ -151,21 +151,23 @@ class MarketApiMixin:
         reason, instead of running for minutes and then showing an empty table.
         """
         from market_engine import sources as S
-        from market_engine.har import find_hars
+        from market_engine.har import find_captures, find_hars
         # Live sources are admin-only and not listed at all for anyone else.
         available = S.live_available() if self._live_ok() else {}
         entries = [{"key": k, "label": s.label, "available": bool(available.get(k)),
                     "can_schedule": s.can_schedule, "can_fare": s.can_fare,
                     "note": s.note} for k, s in S.LIVE.items() if k in available]
         # Manual captures are one pseudo-source over the capture folder; which
-        # channels inside it can answer is decided per file, and reported.
+        # channels inside it can answer is decided per file, and reported. Nepal
+        # Airlines bookmarklet captures (*.crane.json) count here too, so a folder
+        # with only those is not wrongly shown as empty.
         har_dir = (self._config.get("har_dir") or "") if hasattr(self, "_config") else ""
-        count = len(find_hars(Path(har_dir))) if har_dir else 0
+        count = (len(find_hars(Path(har_dir))) + len(find_captures(Path(har_dir)))) if har_dir else 0
         entries.append({
             "key": "har", "label": "Manual HAR captures", "available": count > 0,
             "can_schedule": True, "can_fare": True,
             "note": ("{} file(s) in the capture folder".format(count) if count
-                     else "no .har files in the capture folder (set it on the Discounts tab)")})
+                     else "no .har/.crane.json files in the capture folder (set it on the Discounts tab)")})
         return {"presets": self.route_presets(), "max_days": self.MARKET_MAX_DAYS,
                 "sources": entries, "har_dir": har_dir}
 
@@ -250,8 +252,10 @@ class MarketApiMixin:
                             extra_ranges: Optional[list] = None,
                             currency: str = "NPR") -> dict:
         """Ready-made Nepal Airlines (Crane) search links for the Fare tab's routes
-        and dates, so a HAR is clicks not typing. Opens the airline's own site in
-        the user's browser - it fetches nothing and touches no bot protection."""
+        and dates, so capturing is clicks not typing. Each link opens the airline's
+        own site in the user's browser; the capture bookmarklet then saves each
+        page as a small *.crane.json. It fetches nothing and touches no bot
+        protection."""
         plan, err = self._market_plan("fare", routes, date_from, date_to, sources=["har"],
                                       cabin="Economy", extra_ranges=extra_ranges)
         if err:
