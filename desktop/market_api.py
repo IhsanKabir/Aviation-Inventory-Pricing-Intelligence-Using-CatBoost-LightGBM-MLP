@@ -246,6 +246,38 @@ class MarketApiMixin:
                            cabin=cabin or "Economy", purpose=want, use_har=use_har,
                            stay=nights), None
 
+    def nepal_capture_links(self, routes: str, date_from: str, date_to: str,
+                            extra_ranges: Optional[list] = None,
+                            currency: str = "NPR") -> dict:
+        """Ready-made Nepal Airlines (Crane) search links for the Fare tab's routes
+        and dates, so a HAR is clicks not typing. Opens the airline's own site in
+        the user's browser - it fetches nothing and touches no bot protection."""
+        plan, err = self._market_plan("fare", routes, date_from, date_to, sources=["har"],
+                                      cabin="Economy", extra_ranges=extra_ranges)
+        if err:
+            return err
+        if not plan.routes:
+            return {"ok": False, "error": "Enter at least one route, e.g. KTM-KUL."}
+        if not plan.dates:
+            return {"ok": False, "error": "Enter the travel date(s), e.g. 2027-01-12."}
+        from modules import crane_ibe
+        cur = (currency or "NPR").strip().upper() or "NPR"
+        links = [{"route": "{}-{}".format(o, d), "date": day.isoformat(),
+                  "label": day.strftime("%d %b %Y"),
+                  "url": crane_ibe.landing_url(o, d, day, cur)}
+                 for (o, d) in plan.routes for day in plan.dates]
+        return {"ok": True, "links": links, "currency": cur}
+
+    def open_nepal_link(self, url: str) -> dict:
+        """Open one Nepal Airlines search link in the user's own browser. Only the
+        airline's own host, so this can never open an arbitrary URL."""
+        from modules import crane_ibe
+        if not str(url).startswith(crane_ibe.HOST + "/"):
+            return {"ok": False, "error": "Refusing to open a non-Nepal-Airlines URL."}
+        import webbrowser
+        webbrowser.open(url)
+        return {"ok": True}
+
     # --------------------------------------------------------------- operations
     def market_estimate(self, kind: str, routes: str, date_from: str, date_to: str,
                         sources: list, cabin: str = "Economy",

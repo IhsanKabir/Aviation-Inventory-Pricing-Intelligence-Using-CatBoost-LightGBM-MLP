@@ -332,8 +332,10 @@
       <button class="big" id="far-run" onclick="runMarket('fare')">Compare fares</button>
       <button class="secondary" id="far-cancel" style="display:none" onclick="cancelMarket()">Cancel</button>
       <button class="secondary" onclick="exportMarket()">Export xlsx</button>
+      <button class="secondary" onclick="nepalLinks()" title="Nepal Airlines can't be searched by the app (its site blocks that). This opens ready-made searches in your browser, so one capture covers every route and date.">Nepal Airlines links</button>
     </div>
     <div class="row" style="margin-top:8px"><span class="muted">Sources</span><span id="far_sources"></span></div>
+    <div id="far_nepal" style="display:none;margin-top:8px"></div>
     <div class="estimate" id="far_estimate"></div>
     <div class="prog" id="prog-fare" style="display:none"><div class="prog-track"><div class="prog-fill"></div></div>
       <div class="prog-label"><span class="prog-text"></span><span class="prog-time"></span></div></div>
@@ -1322,6 +1324,57 @@ function addRange(p) {
 function extraRanges(p) {
   return [...document.querySelectorAll("#" + p + "_more .range-extra")].map(r =>
     [r.querySelector("." + p + "-xfrom").value, r.querySelector("." + p + "-xto").value]);
+}
+
+// Nepal Airlines (RA) can't be searched by the app — its booking site blocks
+// automated requests. This opens the same searches in the user's own browser,
+// so one HAR covers every route/date. It fetches nothing and touches nothing.
+async function nepalLinks() {
+  const box = document.getElementById("far_nepal");
+  const r = await api().nepal_capture_links(
+    document.getElementById("far_routes").value,
+    document.getElementById("far_from").value,
+    document.getElementById("far_to").value,
+    extraRanges("far"), "NPR");
+  if (await handleAuthRequired(r)) return;
+  if (!r.ok) { box.style.display = "none"; addBanner("err", r.error); return; }
+  nepalAll = r.links.map(l => l.url);
+  const rows = r.links.map(l =>
+    `<div class="row" style="gap:8px;align-items:center;margin:2px 0">
+       <button class="secondary" style="padding:3px 10px;font-size:11px"
+               onclick="api().open_nepal_link(${JSON.stringify(l.url)})">Open</button>
+       <span class="muted" style="min-width:150px">${esc(l.route)} · ${esc(l.label)}</span>
+       <code style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:560px">${esc(l.url)}</code>
+     </div>`).join("");
+  box.innerHTML =
+    `<div class="card" style="padding:12px;background:var(--surface-2,#f6f8fa)">
+       <div class="row" style="justify-content:space-between;align-items:center">
+         <strong>Nepal Airlines — ${r.links.length} search${r.links.length === 1 ? "" : "es"} (${esc(r.currency)})</strong>
+         <span>
+           <button class="secondary" onclick="nepalOpenAll()">Open all</button>
+           <button class="secondary" onclick="nepalCopy()">Copy links</button>
+           <button class="secondary" onclick="document.getElementById('far_nepal').style.display='none'">Hide</button>
+         </span>
+       </div>
+       <ol style="margin:8px 0;padding-left:18px;line-height:1.7;font-size:12px">
+         <li>In your browser open <b>DevTools (F12) → Network</b> and tick <b>Preserve log</b>.</li>
+         <li>Open each search below, let the flights load, and click the cheapest fare through to its <b>cart</b> (that is where the tax breakdown is).</li>
+         <li>When every search is done, right-click any request → <b>Save all as HAR with content</b>, name it <code>nepal.har</code>, and drop it in your capture folder.</li>
+       </ol>
+       <div style="max-height:220px;overflow:auto;border-top:1px solid var(--line);padding-top:6px">${rows}</div>
+     </div>`;
+  box.style.display = "";
+}
+
+let nepalAll = [];
+function nepalOpenAll() { nepalAll.forEach(u => api().open_nepal_link(u)); }
+async function nepalCopy() {
+  try { await navigator.clipboard.writeText(nepalAll.join("\n")); setStatus("Links copied."); }
+  catch (e) {
+    const t = document.createElement("textarea");
+    t.value = nepalAll.join("\n"); document.body.appendChild(t); t.select();
+    document.execCommand("copy"); t.remove(); setStatus("Links copied.");
+  }
 }
 
 function toggleRoundTrip() {

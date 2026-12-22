@@ -264,3 +264,28 @@ def test_run_warns_when_firsttrip_payment_page_was_not_captured(api, monkeypatch
     monkeypatch.setattr(api, "_save_local_prev", lambda r: None)
     result = api.run()
     assert any("payment page" in w for w in result["warnings"])
+
+
+def test_nepal_capture_links_lists_a_link_per_route_and_date(api):
+    out = api.nepal_capture_links("KTM-KUL,KUL-KTM", "2027-01-12", "2027-01-13")
+    assert out["ok"] and out["currency"] == "NPR"
+    assert len(out["links"]) == 4                       # 2 routes x 2 days
+    first = out["links"][0]
+    assert first["route"] == "KTM-KUL" and first["date"] == "2027-01-12"
+    assert first["url"].startswith("https://book-nac.crane.aero/ibe/availability?")
+    assert "depPort=KTM" in first["url"] and "arrPort=KUL" in first["url"]
+
+
+def test_nepal_capture_links_reports_a_bad_route(api):
+    out = api.nepal_capture_links("NOTAROUTE", "2027-01-12", "2027-01-12")
+    assert out["ok"] is False and "Route must look like" in out["error"]
+
+
+def test_open_nepal_link_refuses_a_foreign_url(api, monkeypatch):
+    opened = []
+    import webbrowser
+    monkeypatch.setattr(webbrowser, "open", lambda u: opened.append(u))
+    assert api.open_nepal_link("https://evil.example/steal")["ok"] is False
+    assert opened == []                                 # never opened
+    ok = api.open_nepal_link("https://book-nac.crane.aero/ibe/availability?x=1")
+    assert ok["ok"] and opened == ["https://book-nac.crane.aero/ibe/availability?x=1"]
