@@ -54,6 +54,7 @@ hiddenimports += [
     "core", "core.field_quality", "core.flight_number",
     "modules.firsttrip", "modules.biman", "modules.amyweb",
     "modules.fx",                 # USD & Local rates, imported at export time
+    "modules.crane_har", "modules.crane_ibe",   # Nepal Airlines HAR (fare tab)
 ]
 
 # Bundle the FULL runtime of the GUI stack — hooks alone miss the .NET pieces.

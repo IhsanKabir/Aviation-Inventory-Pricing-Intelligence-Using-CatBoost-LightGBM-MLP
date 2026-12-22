@@ -1593,6 +1593,7 @@ HAR_SIGNATURES: list[tuple[str, str]] = [
     ("gozayaan", "/api/business_rules/get_discount_list/"),
     ("gozayaan", "production.gozayaan.com/api/flight"),
     ("sharetrip", "/flight/search/available-flights"),
+    ("crane", "book-nac.crane.aero"),             # Nepal Airlines (fare tab only)
 ]
 
 # Cap the content sniff: request URLs appear early in a HAR, and reading a 500 MB
@@ -1614,6 +1615,9 @@ FILENAME_HINTS: list[tuple[str, str]] = [
     ("firsttrip_b2b", "firsttrip_b2b"),
     ("amy", "amyweb"),
     ("amy", "amybd"),
+    ("crane", "crane.aero"),
+    ("crane", "book-nac"),
+    ("crane", "nepal"),
 ]
 
 
