@@ -221,7 +221,9 @@ def _read_taxes(ws, r: int, c: int) -> dict:
             total = amounts
             break
         if amounts:
-            codes.append(TaxCode(code, amounts[0], amounts[1], _str(ws, row, c + 2)))
+            # the note sits 3 columns right since v0.2.37 (amounts span 2), 2 before
+            note = _str(ws, row, c + 3) or _str(ws, row, c + 2)
+            codes.append(TaxCode(code, amounts[0], amounts[1], note))
     return {"codes": tuple(codes), "total": total, "tax_block": True,
             "round_trip_codes": "round trip" in label}
 

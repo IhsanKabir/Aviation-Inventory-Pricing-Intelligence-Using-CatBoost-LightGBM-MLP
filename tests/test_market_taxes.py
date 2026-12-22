@@ -199,10 +199,10 @@ def test_comparison_tables_sit_side_by_side(tmp_path):
     assert yq[1:4] == [618, None, 9000]                 # blank: BG via DOH has no YQ
     g4 = next(r for r in grid if r[0] == "G4")          # a transit code gets its own row
     assert g4[1:4] == [None, 2038, None]
-    # Fares by Class: the three airline tables share one row, a blank column between
+    # Fares by Class: the three airline tables share one row, touching
     titles = next(r for r in _sheet_rows(wb["Fares by Class"])
                   if r and r[0] == "BS / DAC-DXB")
-    assert titles[7] == "BG / DAC-DXB" and titles[14] == "EK / DAC-DXB"
+    assert titles[6] == "BG / DAC-DXB" and titles[12] == "EK / DAC-DXB"
     # YQ + YR and its share sit under each column (no separate YQ-YR sheet)
     both = next(r for r in grid if r[0] == "YQ + YR")
     assert both[1:4] == [618, 0, 9000]
@@ -391,4 +391,20 @@ def test_tax_blocks_line_up_across_a_band(tmp_path):
             _row("EK", "585", (("YQ", 9000), ("BD", 500)), 9500.0, rbd="K")]
     sheet = _sheet_rows(_workbook(tmp_path, rows)["Fares by Class"])
     row = next(r for r in sheet if r and r[0] == "Taxes (BDT)")
-    assert row[7] == "Taxes (BDT)"            # EK's block starts on the same row
+    assert row[6] == "Taxes (BDT)"            # EK's block starts on the same row
+
+
+def test_class_tables_are_boxed_with_no_blank_line_above_the_taxes(tmp_path):
+    rows = [_row(rbd="S"), _row("EK", "585", (("YQ", 9000), ("BD", 500)), 9500.0, rbd="K")]
+    ws = _workbook(tmp_path, rows)["Fares by Class"]
+    sheet = _sheet_rows(ws)
+    title = next(i for i, r in enumerate(sheet, 1) if r and r[0] == "BS / DAC-DXB")
+    taxes = next(i for i, r in enumerate(sheet, 1) if r and r[0] == "Taxes (BDT)")
+    assert sheet[taxes - 2][0] == "S"                    # the last class line, then taxes
+    # a medium edge round each table, a thin grid inside
+    assert ws.cell(title, 1).border.top.style == "medium"
+    assert ws.cell(title, 1).border.left.style == "medium"
+    assert ws.cell(title + 3, 2).border.left.style == "thin"
+    assert ws.cell(title, 7).border.left.style == "medium"   # EK's table, touching BS's
+    # a tax amount spans the Base and YQ+YR columns, so a range is never cut off
+    assert any(str(m) == f"B{taxes + 1}:C{taxes + 1}" for m in ws.merged_cells.ranges)

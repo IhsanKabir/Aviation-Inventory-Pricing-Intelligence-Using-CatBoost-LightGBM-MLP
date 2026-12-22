@@ -14,6 +14,9 @@ At the top:
     gap is left between tables; only the positions left over at the end of a
     route go blank.
 
+A route's positions all sit in one row, touching. Their borders come from
+conditional formatting, so a position left blank has no empty box.
+
 How it works, without macros: every table is written once, converted, to a
 hidden sheet (DATA_SHEET), each table of a route in a block of the same size.
 Per route the hidden sheet counts the airlines on "Yes" and works out which
@@ -26,7 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from openpyxl.formatting.rule import FormulaRule
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill
 from openpyxl.utils import get_column_letter as col_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
@@ -34,8 +37,8 @@ from market_engine import taxes as T
 from market_engine.class_currency import EMPTY, HOME_CURRENCY, OUTBOUND_CURRENCY
 from market_engine.render import HDR_FILL, HDR_FONT, NOTE_FONT, RT_FONT, SUB_FILL, SUB_FONT
 from market_engine.render import _widths
-from market_engine.render_taxes import (CENTER, CLASS_WIDTHS, RT_TABLES_PER_BAND,
-                                        SECTION_FONT, TABLES_PER_BAND, YQ_FILL, _bands)
+from market_engine.render_taxes import (CENTER, CLASS_WIDTHS, EDGE, GRID, INDENT, RIGHT,
+                                        SECTION_FONT, TAX_NOTE, YQ_FILL)
 
 CURRENCY_SHEET = "Fares by Class - USD & Local"
 DATA_SHEET = "USD & Local data"
@@ -48,7 +51,7 @@ SHOW, HIDE = "Yes", "No"
 TOP = 5                              # first row of the rate and tick blocks
 TICK_COL = 4                         # "Airline" / "Show" labels; ticks to the right
 #: A row the Rows filter must keep although it looks empty (the blank line
-#: between cabins, and above the taxes): one space, which shows as nothing.
+#: between cabins): one space, which shows as nothing.
 KEEP = " "
 
 
@@ -92,7 +95,7 @@ def _layout(tables: list, trips: list) -> _Layout:
     head = 4 if rt else 3
     lines_end = head + max(len(t.lines) + (1 if _split(t) else 0) for t in tables)
     blocks = [2 + len(t.codes) for t in tables if t.tax_block]
-    tax = lines_end + 1 if blocks else -1
+    tax = lines_end if blocks else -1
     height = tax + max(blocks) if blocks else lines_end
     return _Layout(head, tax, height, 1 + len(FIGURES) * len(trips), rt)
 
@@ -155,7 +158,6 @@ def _write_block(b: _Block, t, trips: list, lay: _Layout) -> None:
                 b.amount(dr, 1 + g * n + i, bdt)
         dr += 1
     if t.tax_block:
-        b.put(lay.tax - 1, 0, KEEP)                 # one blank line above the taxes
         _write_taxes(b, t, lay.tax)
 
 
@@ -166,13 +168,13 @@ def _write_taxes(b: _Block, t, dr: int) -> None:
         dr += 1
         b.put(dr, 0, code.code)
         b.spread(dr, 1, code.low, code.high)
-        b.put(dr, 2, code.note)
+        b.put(dr, TAX_NOTE, code.note)
     dr += 1
     b.put(dr, 0, "Total")
     if t.total:
         b.spread(dr, 1, *t.total)
     if not t.codes:
-        b.put(dr, 2, "no tax codes sent")
+        b.put(dr, TAX_NOTE, "no tax codes sent")
 
 
 @dataclass(frozen=True)
@@ -242,16 +244,27 @@ def _style_slot(ws, r: int, c: int, lay: _Layout, trips: list) -> None:
         if dc and FIGURES[(dc - 1) % n] == "Base with YQ":
             cell.fill, cell.font = YQ_FILL, Font(bold=True, size=10)
     tax_end = lay.height if lay.tax >= 0 else lay.head
+    if lay.tax >= 0:
+        ws.merge_cells(start_row=r + lay.tax, start_column=c, end_row=r + lay.tax,
+                       end_column=c + width - 1)
+        ws.cell(r + lay.tax, c).fill = SUB_FILL
+        for dr in range(lay.tax + 1, lay.height):
+            ws.merge_cells(start_row=r + dr, start_column=c + 1, end_row=r + dr,
+                           end_column=c + 2)
     for dr in range(lay.head, lay.height):
         in_taxes = lay.tax >= 0 and lay.tax <= dr < tax_end
-        ws.cell(r + dr, c).alignment = Alignment(horizontal="left" if in_taxes else "center")
+        ws.cell(r + dr, c).alignment = INDENT if in_taxes else Alignment(horizontal="center")
         ws.cell(r + dr, c).font = Font(size=9, bold=dr == lay.tax) if in_taxes else Font()
+        if dr == lay.tax:
+            continue
         for dc in range(1, width):
             cell = ws.cell(r + dr, c + dc)
             cell.number_format = NUMBER
-            cell.alignment = Alignment(horizontal="right")
+            cell.alignment = RIGHT
             if in_taxes:
-                cell.font = NOTE_FONT if dc == 2 else Font(size=9)
+                cell.font = NOTE_FONT if dc == TAX_NOTE else Font(size=9)
+                if dc == TAX_NOTE:
+                    cell.alignment = Alignment(horizontal="left")
                 continue
             rt = lay.round_trip and dc > n
             if rt or (dc - 1) % n == n - 1:
@@ -260,9 +273,11 @@ def _style_slot(ws, r: int, c: int, lay: _Layout, trips: list) -> None:
 
 
 def _merged_away(lay: _Layout, dr: int, dc: int) -> bool:
-    """Cells inside a merged title / OW | RT range hold no formula."""
-    if dr in (0, 1):
+    """Cells inside a merged title / OW | RT / Taxes range hold no formula."""
+    if dr in (0, 1) or dr == lay.tax:
         return dc > 0
+    if lay.tax >= 0 and dr > lay.tax and dc == 2:     # a tax amount spans dc 1-2
+        return True
     return lay.round_trip and dr == 2 and (dc == 0 or (dc - 1) % len(FIGURES) != 0)
 
 
@@ -274,10 +289,31 @@ def _write_slot(ws, r: int, c: int, route: _Route, slot: str, rng: str,
         for dc in range(lay.width):
             if not _merged_away(lay, dr, dc):
                 ws.cell(r + dr, c + dc).value = _slot_formula(route, slot, rng, dr, dc)
-    area = f"{col_letter(c)}{r}:{col_letter(c + lay.width - 1)}{r + lay.height - 1}"
-    ws.conditional_formatting.add(area, FormulaRule(
+    right, bottom = c + lay.width - 1, r + lay.height - 1
+    cf = ws.conditional_formatting
+    cf.add(_area(c, r, right, bottom), FormulaRule(
         formula=[f"{slot}=0"], fill=HIDDEN_FILL, font=Font(color="FFFFFF"),
         stopIfTrue=True))
+    # Borders only while the position shows a table. Excel's conditional borders
+    # are thin at most, so the edge is told apart by colour; edge rules come
+    # first so they win over the grid on the sides they set.
+    shown = [f"{slot}<>0"]
+    for area, side in ((_area(c, r, right, r), "top"), (_area(c, bottom, right, bottom), "bottom"),
+                       (_area(c, r, c, bottom), "left"), (_area(right, r, right, bottom), "right")):
+        cf.add(area, FormulaRule(formula=shown, border=Border(**{side: _thin(EDGE)})))
+    grid = _thin(GRID)
+    cf.add(_area(c, r, right, bottom), FormulaRule(
+        formula=shown, border=Border(left=grid, right=grid, top=grid, bottom=grid)))
+
+
+def _area(c1: int, r1: int, c2: int, r2: int) -> str:
+    return f"{col_letter(c1)}{r1}:{col_letter(c2)}{r2}"
+
+
+def _thin(side):
+    """A side as conditional formatting allows it: thin, in the side's colour."""
+    from openpyxl.styles import Side
+    return Side(style="thin", color=side.color)
 
 
 # ── the top of the sheet ───────────────────────────────────────────────────
@@ -439,11 +475,11 @@ class _Rows:
 
 def _write_band(ws, r: int, band: list, first: int, where: _Route, rng: str,
                 trips: list, rows: _Rows) -> int:
-    """One row of table positions; -> the row after its spacer line. Rows no
-    table of the band uses (all airlines on Yes) start hidden."""
+    """A route's table positions, side by side; -> the row after its spacer line.
+    Rows no table uses (all airlines on Yes) start hidden."""
     lay = where.layout
     for k, slot in enumerate(band):
-        _write_slot(ws, r, 1 + k * (lay.width + 1), where, slot, rng, trips)
+        _write_slot(ws, r, 1 + k * lay.width, where, slot, rng, trips)
     used = set().union(*(where.used[first + k] for k in range(len(band))))
     for dr in range(lay.height):
         rows.content(r + dr, hidden=dr not in used)
@@ -472,10 +508,10 @@ def write_class_currency_sheet(ws, tables: list, title: str, rates=None,
     routes = _by_route(tables)
     placed, rng = _write_data(_data_sheet(ws.parent), routes, trips,
                               {c: rate_refs[c] for c in currencies}, ticks)
-    per_band = TABLES_PER_BAND if trips == ["OW"] else RT_TABLES_PER_BAND
+    most = max((len(ts) for _route, ts in routes), default=1)
     width = 1 + len(FIGURES) * len(trips)
     r = TOP + max(len(currencies), 3) + 2
-    rows = _Rows(ws, per_band * (width + 1) + 1, r, per_band * (width + 1) - 1)
+    rows = _Rows(ws, most * width + 2, r, most * width)
     r += 1
     ws.freeze_panes = ws.cell(r, 1)
     sections: list = []                       # [section row, [route heading rows]]
@@ -492,8 +528,7 @@ def write_class_currency_sheet(ws, tables: list, title: str, rates=None,
         sections[-1][1].append(heading)
         r += 1
         first_band = r
-        for b, band in enumerate(_bands(where.slots, per_band)):
-            r = _write_band(ws, r, band, b * per_band, where, rng, trips, rows)
+        r = _write_band(ws, r, where.slots, 0, where, rng, trips, rows)
         rows.like(heading, first_band)            # a route with nothing shown goes
         rows.like(r, heading)                     # with its heading and spacer
         r += 1
@@ -503,4 +538,6 @@ def write_class_currency_sheet(ws, tables: list, title: str, rates=None,
     rows.finish()
     ws.cell(TOP + 3, TICK_COL, "Then press Ctrl+Alt+L (Data > Reapply) to close "
                                "the empty rows up as well.").font = NOTE_FONT
-    _widths(ws, (CLASS_WIDTHS[:1] + CLASS_WIDTHS[1:] * len(trips) + [3]) * per_band)
+    widths = (CLASS_WIDTHS[:1] + CLASS_WIDTHS[1:] * len(trips)) * most
+    widths[0] = max(widths[0], 10)        # also the rates' "Currency" column
+    _widths(ws, widths)
